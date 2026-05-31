@@ -1,5 +1,10 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import {
+  isMailProviderConfigured,
+  resolveMailDeliveryMode,
+  resolveMailProvider,
+} from "@/lib/monitoring";
 import { siteName } from "@/lib/public-site";
 
 export async function GET() {
@@ -17,7 +22,10 @@ export async function GET() {
         timestamp: new Date().toISOString(),
         checks: {
           database: "ok",
-          resendConfigured: Boolean(process.env.RESEND_API_KEY),
+          mailProvider: resolveMailProvider(),
+          mailDeliveryMode: resolveMailDeliveryMode(),
+          mailProviderConfigured: isMailProviderConfigured(),
+          resendWebhookSecretConfigured: Boolean(process.env.RESEND_WEBHOOK_SECRET),
           appUrlConfigured: Boolean(process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL),
         },
         metrics: {
@@ -36,7 +44,10 @@ export async function GET() {
         timestamp: new Date().toISOString(),
         checks: {
           database: "error",
-          resendConfigured: Boolean(process.env.RESEND_API_KEY),
+          mailProvider: resolveMailProvider(),
+          mailDeliveryMode: resolveMailDeliveryMode(),
+          mailProviderConfigured: isMailProviderConfigured(),
+          resendWebhookSecretConfigured: Boolean(process.env.RESEND_WEBHOOK_SECRET),
           appUrlConfigured: Boolean(process.env.NEXT_PUBLIC_APP_URL || process.env.APP_URL),
         },
         error: error instanceof Error ? error.message : "Unknown health check error",

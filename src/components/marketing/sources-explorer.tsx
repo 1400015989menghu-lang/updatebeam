@@ -22,6 +22,9 @@ interface SourceOption {
   trustLabel?: string;
   sourceTypeLabel?: string;
   readinessLabel?: string;
+  acceptanceTier?: string;
+  acceptanceLabel?: string;
+  acceptanceDescription?: string;
   isLive?: boolean;
   isSubscribable?: boolean;
   ctaMode?: string;
@@ -40,6 +43,9 @@ type SubscribeSourceOption = {
   sourceTier: string;
   trustLabel: string;
   readinessLabel: string;
+  acceptanceTier?: string;
+  acceptanceLabel?: string;
+  acceptanceDescription?: string;
   isLive: boolean;
   isSubscribable: boolean;
 };
@@ -151,6 +157,17 @@ function deriveCtaMode(source: SourceOption) {
   return source.isSubscribable || source.isLive ? "live" : "coming-soon";
 }
 
+function acceptanceTone(acceptanceTier: string | undefined) {
+  switch (acceptanceTier) {
+    case "stable":
+      return "bg-sky-50 text-sky-700";
+    case "unstable":
+      return "bg-rose-50 text-rose-700";
+    default:
+      return "bg-amber-50 text-amber-700";
+  }
+}
+
 export function SourcesExplorer({
   sources: rawSources = [],
 }: {
@@ -174,6 +191,9 @@ export function SourcesExplorer({
       trustLabel: deriveTrustLabel(source),
       sourceTypeLabel: deriveSourceTypeLabel(source),
       readinessLabel: deriveReadinessLabel(source),
+      acceptanceTier: source.acceptanceTier || (source.reviewMode === "review-only" ? "unstable" : "observe"),
+      acceptanceLabel: source.acceptanceLabel || (source.reviewMode === "review-only" ? "Manual review only" : "Observed, verify closely"),
+      acceptanceDescription: source.acceptanceDescription || "",
       ctaMode: deriveCtaMode(source),
       reviewMode: source.reviewMode || "automatic",
       reviewModeLabel: source.reviewModeLabel || (source.reviewMode === "review-only" ? "Manual review only" : "Automatic monitoring"),
@@ -226,6 +246,9 @@ export function SourcesExplorer({
     sourceTier: deriveSourceTier(source),
     trustLabel: deriveTrustLabel(source),
     readinessLabel: deriveReadinessLabel(source),
+    acceptanceTier: source.acceptanceTier,
+    acceptanceLabel: source.acceptanceLabel,
+    acceptanceDescription: source.acceptanceDescription,
     isLive: Boolean(source.isLive),
     isSubscribable: Boolean(source.isSubscribable ?? source.isLive),
   }));
@@ -311,6 +334,7 @@ export function SourcesExplorer({
                   {tierSources.map((source) => {
                     const isLive = Boolean(source.isLive ?? source.isSubscribable);
                     const isReviewOnly = source.reviewMode === "review-only";
+                    const acceptanceLabel = source.acceptanceLabel || "Observed, verify closely";
                     const readinessLabel = deriveReadinessLabel({
                       ...source,
                       isLive,
@@ -330,6 +354,9 @@ export function SourcesExplorer({
                                 </span>
                                 <span className={`rounded-full px-3 py-1 text-xs font-medium ${isLive ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>
                                   {readinessLabel}
+                                </span>
+                                <span className={`rounded-full px-3 py-1 text-xs font-medium ${acceptanceTone(source.acceptanceTier)}`}>
+                                  {acceptanceLabel}
                                 </span>
                               </div>
                               <p className="max-w-3xl text-sm leading-6 text-slate-600">
@@ -352,7 +379,7 @@ export function SourcesExplorer({
                           <div className="grid gap-4 px-6 lg:grid-cols-2">
                             <div className="rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600">
                               <p className="font-medium text-slate-950">
-                                {isLive ? "Included in the digest" : isReviewOnly ? "Manual review only" : "Coming soon"}
+                                {isLive ? "Included in the digest" : isReviewOnly ? "Manual review only" : acceptanceLabel}
                               </p>
                               <ul className="mt-3 space-y-2">
                                 {isLive ? (
@@ -367,37 +394,48 @@ export function SourcesExplorer({
                                     <li>This source is monitored through manual review today</li>
                                     <li>Automatic digest delivery is not available yet</li>
                                   </>
+                                ) : source.acceptanceTier === "stable" ? (
+                                  <>
+                                    <li>Automation is stable enough for local acceptance</li>
+                                    <li>No publishable public update has been captured yet</li>
+                                    <li>Subscription opens once the first public record is published</li>
+                                  </>
+                                ) : source.acceptanceTier === "unstable" ? (
+                                  <>
+                                    <li>Recent runs still need iteration before acceptance</li>
+                                    <li>Public pages stay visible so teams can review trust and fit</li>
+                                    <li>Do not treat this source as locally stable yet</li>
+                                  </>
                                 ) : (
                                   <>
-                                    <li>Profile is visible now for planning and review</li>
-                                    <li>Subscription opens once live updates are available</li>
+                                    <li>Profile remains visible for planning and review</li>
+                                    <li>This source is still being observed during local acceptance</li>
                                     <li>Official source link stays available in the meantime</li>
                                   </>
                                 )}
                               </ul>
                             </div>
                             <div className="rounded-2xl bg-slate-50 p-4 text-sm text-slate-600">
-                              <p className="font-medium text-slate-950">
-                                {isLive ? "Typical fit" : isReviewOnly ? "Why it stays visible" : "Why this matters"}
-                              </p>
+                              <p className="font-medium text-slate-950">{isLive ? "Acceptance scope" : "Why this status matters"}</p>
                               <p className="mt-2 leading-6">
-                                {isLive
-                                  ? "Use this source when your team needs a stable record of public updates without manually revisiting the site every morning."
-                                  : isReviewOnly
-                                    ? "This source is cataloged because teams still need its trust context and official links, even though delivery currently depends on manual review."
-                                    : "This source is cataloged so teams can review coverage, trust level, and likely fit before the live monitoring feed is opened."}
+                                {source.acceptanceDescription
+                                  || (isLive
+                                    ? "Use this source when your team needs a stable record of public updates without manually revisiting the site every morning."
+                                    : isReviewOnly
+                                      ? "This source is cataloged because teams still need its trust context and official links, even though delivery currently depends on manual review."
+                                      : "This source is cataloged so teams can review coverage, trust level, and likely fit before the live monitoring feed is opened.")}
                               </p>
                             </div>
                           </div>
 
-                        <div className="flex flex-col gap-4 border-t border-slate-200 px-6 py-5">
-                          <span className="text-sm text-slate-500">
-                            {isLive
-                              ? "Live source ready for subscription and daily monitoring"
-                              : isReviewOnly
-                                ? "Manual review only - visible in the catalog, but not available for automatic subscription"
-                                : "Coming soon - review the profile and request coverage if this is a priority"}
-                          </span>
+                          <div className="flex flex-col gap-4 border-t border-slate-200 px-6 py-5">
+                            <span className="text-sm text-slate-500">
+                              {isLive
+                                ? `Live source ready for subscription and daily monitoring. Acceptance scope: ${acceptanceLabel}.`
+                                : isReviewOnly
+                                  ? "Manual review only - visible in the catalog, but not available for automatic subscription"
+                                  : `${acceptanceLabel} - review the profile and use the acceptance note before treating this source as stable`}
+                            </span>
                             <div className="flex flex-wrap gap-3">
                               <Link
                                 href={`/sources/${source.slug}`}

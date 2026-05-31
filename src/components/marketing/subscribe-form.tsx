@@ -22,6 +22,9 @@ interface SourceOption {
   sourceTier?: string;
   trustLabel?: string;
   readinessLabel?: string;
+  acceptanceTier?: string;
+  acceptanceLabel?: string;
+  acceptanceDescription?: string;
   isLive?: boolean;
   isSubscribable?: boolean;
 }
@@ -65,6 +68,9 @@ function normalizeSource(source: SourceOption, index: number): SourceOption {
     sourceTier,
     trustLabel: source.trustLabel || "Unspecified trust",
     readinessLabel: source.readinessLabel || (isSubscribable ? "Live now" : "Manual review only"),
+    acceptanceTier: source.acceptanceTier || (isSubscribable ? "stable" : "observe"),
+    acceptanceLabel: source.acceptanceLabel || (isSubscribable ? "Stable in local acceptance" : "Observed, verify closely"),
+    acceptanceDescription: source.acceptanceDescription || "",
     isLive,
     isSubscribable,
   };
@@ -302,10 +308,24 @@ export function SubscribeForm({
                             >
                               {source.readinessLabel}
                             </span>
+                            <span
+                              className={`rounded-full px-2.5 py-1 text-[11px] font-medium ${
+                                source.acceptanceTier === "stable"
+                                  ? "bg-sky-50 text-sky-700"
+                                  : source.acceptanceTier === "observe"
+                                    ? "bg-amber-50 text-amber-700"
+                                    : "bg-rose-50 text-rose-700"
+                              }`}
+                            >
+                              {source.acceptanceLabel}
+                            </span>
                           </div>
                           {source.description && (
                             <p className="mt-1 text-sm leading-6 text-slate-600">{source.description}</p>
                           )}
+                          {source.acceptanceDescription ? (
+                            <p className="mt-1 text-xs leading-5 text-slate-500">{source.acceptanceDescription}</p>
+                          ) : null}
                         </div>
                       </label>
                     ))}

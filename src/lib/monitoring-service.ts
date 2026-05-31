@@ -4,13 +4,19 @@ import { prisma } from "@/lib/prisma";
 import {
   createSecureToken,
   feedbackSubmissionSchema,
+  feedbackReviewSchema,
   manageLookupSchema,
   manageSubscriptionSchema,
   normalizeEmail,
   sourceSubmissionSchema,
+  sourceSubmissionReviewSchema,
+  trackedSourceUpdateSchema,
+  trackedSourceFromSubmissionSchema,
   subscribeSchema,
   unsubscribeSchema,
 } from "@/lib/monitoring";
+import { buildReviewItemDetails } from "@/lib/review-queue";
+import { loadSourceManifest } from "@/lib/source-manifest";
 
 const CONFIRM_TOKEN_HOURS = 48;
 const UNSUBSCRIBE_TOKEN_DAYS = 30;
@@ -51,6 +57,14 @@ interface SourceRegistryMeta {
   isReviewOnly: boolean;
 }
 
+type AcceptanceTier = "stable" | "observe" | "unstable";
+
+interface AcceptanceState {
+  acceptanceTier: AcceptanceTier;
+  acceptanceLabel: string;
+  acceptanceDescription: string;
+}
+
 interface SourcePublicState {
   reviewMode: ReviewMode;
   reviewModeLabel: string;
@@ -61,9 +75,78 @@ interface SourcePublicState {
   readinessLabel: string;
   readinessDescription: string;
   ctaMode: SourceCtaMode;
+  acceptanceTier: AcceptanceTier;
+  acceptanceLabel: string;
+  acceptanceDescription: string;
 }
 
 let sourceRegistryIndexPromise: Promise<Map<string, SourceRegistryMeta>> | null = null;
+
+const STABLE_ACCEPTANCE_SLUGS = new Set([
+  "ccs-co-com",
+  "lom-agc-my",
+  "masb-org-my",
+]);
+
+const OBSERVE_ACCEPTANCE_SLUGS = new Set([
+  "anc-group-youtube",
+  "customs-gov-my",
+  "hasil-en",
+  "kpmg-my",
+  "mia-org-my",
+  "mysst-customs-gov-my",
+  "sql-accounting-changelog",
+  "yyc-advisors",
+]);
+
+const UNSTABLE_ACCEPTANCE_SLUGS = new Set([
+  "kwsp-gov-my",
+  "landco-my",
+  "perkeso-gov-my",
+  "mida-gov-my",
+  "ssm-com-my",
+  "deloitte-taxathand",
+]);
+
+function acceptanceStateFor(slug: string, reviewMode: ReviewMode): AcceptanceState {
+  if (reviewMode === "review-only") {
+    return {
+      acceptanceTier: "unstable",
+      acceptanceLabel: "Manual review only",
+      acceptanceDescription: "This source is intentionally excluded from local acceptance because delivery still depends on manual review.",
+    };
+  }
+
+  if (STABLE_ACCEPTANCE_SLUGS.has(slug)) {
+    return {
+      acceptanceTier: "stable",
+      acceptanceLabel: "Stable in local acceptance",
+      acceptanceDescription: "Recent source runs are consistent enough to include this source in the local acceptance scope.",
+    };
+  }
+
+  if (OBSERVE_ACCEPTANCE_SLUGS.has(slug)) {
+    return {
+      acceptanceTier: "observe",
+      acceptanceLabel: "Observed, verify closely",
+      acceptanceDescription: "This source is usable, but it still needs closer regression checks during local acceptance.",
+    };
+  }
+
+  if (UNSTABLE_ACCEPTANCE_SLUGS.has(slug)) {
+    return {
+      acceptanceTier: "unstable",
+      acceptanceLabel: "Automation under review",
+      acceptanceDescription: "Recent runs still mix empty, review-required, or failure states, so this source is outside the stable local acceptance scope.",
+    };
+  }
+
+  return {
+    acceptanceTier: "observe",
+    acceptanceLabel: "Observed, verify closely",
+    acceptanceDescription: "This source has not been explicitly classified yet, so keep it in the observed bucket during local acceptance.",
+  };
+}
 
 function parseJsonList(value: string | null | undefined): JsonList {
   if (!value) {
@@ -83,8 +166,24 @@ function parseJsonList(value: string | null | undefined): JsonList {
   }
 }
 
+function parseJsonValue(value: string | null | undefined): unknown {
+  if (!value) {
+    return null;
+  }
+
+  try {
+    return JSON.parse(value);
+  } catch {
+    return null;
+  }
+}
+
 function uniqueList(values: Array<string | null | undefined>): string[] {
   return [...new Set(values.map((value) => (value || "").trim()).filter(Boolean))];
+}
+
+function jsonArrayOrNull(values: string[]) {
+  return values.length ? JSON.stringify(values) : null;
 }
 
 function titleCase(value: string | null | undefined): string {
@@ -244,7 +343,12 @@ async function getSourceRegistryMeta(slug: string): Promise<SourceRegistryMeta> 
   };
 }
 
-function derivePublicState(publicUpdateCount: number, registryMeta: SourceRegistryMeta): SourcePublicState {
+function derivePublicState(
+  slug: string,
+  publicUpdateCount: number,
+  registryMeta: SourceRegistryMeta,
+): SourcePublicState {
+  const acceptanceState = acceptanceStateFor(slug, registryMeta.reviewMode);
   const isLive = publicUpdateCount > 0 && !registryMeta.isReviewOnly;
   const isSubscribable = isLive;
 
@@ -258,6 +362,7 @@ function derivePublicState(publicUpdateCount: number, registryMeta: SourceRegist
       readinessDescription:
         "This source is already in the monitoring workflow, but current delivery still depends on manual review. It is visible for source planning and trust review, not for automatic digest subscription.",
       ctaMode: "request-review",
+      ...acceptanceState,
     };
   }
 
@@ -271,6 +376,35 @@ function derivePublicState(publicUpdateCount: number, registryMeta: SourceRegist
       readinessDescription:
         "This source already has public updates available and can be included in a subscriber digest today.",
       ctaMode: "subscribe",
+      ...acceptanceState,
+    };
+  }
+
+  if (acceptanceState.acceptanceTier === "stable") {
+    return {
+      ...registryMeta,
+      isLive: false,
+      isSubscribable: false,
+      publicUpdateCount,
+      readinessLabel: "Monitored, waiting on first public update",
+      readinessDescription:
+        "This source is in the monitored workflow and currently looks stable in local acceptance, but it has not produced a publishable public update yet.",
+      ctaMode: "coming-soon",
+      ...acceptanceState,
+    };
+  }
+
+  if (acceptanceState.acceptanceTier === "observe") {
+    return {
+      ...registryMeta,
+      isLive: false,
+      isSubscribable: false,
+      publicUpdateCount,
+      readinessLabel: "Observed, verify closely",
+      readinessDescription:
+        "This source remains visible in the catalog, but it still needs closer regression checks before it can be treated as stable in local acceptance.",
+      ctaMode: "coming-soon",
+      ...acceptanceState,
     };
   }
 
@@ -279,17 +413,18 @@ function derivePublicState(publicUpdateCount: number, registryMeta: SourceRegist
     isLive: false,
     isSubscribable: false,
     publicUpdateCount,
-    readinessLabel: "Coming soon",
+    readinessLabel: "Automation under review",
     readinessDescription:
-      "This source is already in the automated monitoring workflow. Subscriber delivery opens after the first public updates have been captured and published.",
+      "This source is already in the monitoring workflow, but recent runs are still inconsistent enough that it stays outside the stable local acceptance scope.",
     ctaMode: "coming-soon",
+    ...acceptanceState,
   };
 }
 
 function mapPublicTrackedSource(source: PublicTrackedSourceRecord, registryMeta: SourceRegistryMeta) {
   const subscriberCount = source._count.subscriptions;
   const sourceTier = sourceTierFor(source.sourceType);
-  const publicState = derivePublicState(source._count.updates, registryMeta);
+  const publicState = derivePublicState(source.slug, source._count.updates, registryMeta);
 
   return {
     id: source.id,
@@ -320,6 +455,9 @@ function mapPublicTrackedSource(source: PublicTrackedSourceRecord, registryMeta:
     readinessLabel: publicState.readinessLabel,
     readinessDescription: publicState.readinessDescription,
     ctaMode: publicState.ctaMode,
+    acceptanceTier: publicState.acceptanceTier,
+    acceptanceLabel: publicState.acceptanceLabel,
+    acceptanceDescription: publicState.acceptanceDescription,
   };
 }
 
@@ -921,7 +1059,10 @@ export async function listRecentPublicUpdates(limit = 24) {
   });
 
   return updates
-    .filter((update) => !(registry.get(update.source.slug)?.isReviewOnly))
+    .filter((update) => {
+      const registryMeta = registry.get(update.source.slug);
+      return !registryMeta?.isReviewOnly && acceptanceStateFor(update.source.slug, registryMeta?.reviewMode || "automatic").acceptanceTier === "stable";
+    })
     .slice(0, limit)
     .map((update) => ({
       id: update.id,
@@ -981,7 +1122,10 @@ export async function listPublicUpdateRouteEntries() {
   });
 
   return updates
-    .filter((update) => !(registry.get(update.source.slug)?.isReviewOnly))
+    .filter((update) => {
+      const registryMeta = registry.get(update.source.slug);
+      return !registryMeta?.isReviewOnly && acceptanceStateFor(update.source.slug, registryMeta?.reviewMode || "automatic").acceptanceTier === "stable";
+    })
     .map((update) => ({
       sourceSlug: update.source.slug,
       slug: update.slug,
@@ -1028,8 +1172,8 @@ export async function getPublicSourcePageData(slug: string) {
     return null;
   }
 
-  const publicState = derivePublicState(source._count.updates, registryMeta);
-  const updates = registryMeta.isReviewOnly
+  const publicState = derivePublicState(source.slug, source._count.updates, registryMeta);
+  const updates = registryMeta.isReviewOnly || publicState.acceptanceTier !== "stable"
     ? []
     : source.updates.map((update) => ({
       id: update.id,
@@ -1070,6 +1214,9 @@ export async function getPublicSourcePageData(slug: string) {
     readinessLabel: publicState.readinessLabel,
     readinessDescription: publicState.readinessDescription,
     ctaMode: publicState.ctaMode,
+    acceptanceTier: publicState.acceptanceTier,
+    acceptanceLabel: publicState.acceptanceLabel,
+    acceptanceDescription: publicState.acceptanceDescription,
     sampleUpdates: updates,
     includeKeywords: parseJsonList(source.includeKeywordsJson) || [],
     seedUrls: parseJsonList(source.seedUrlsJson) || [],
@@ -1078,9 +1225,665 @@ export async function getPublicSourcePageData(slug: string) {
   };
 }
 
+export async function getWorkspaceTrackedSourceBySlug(slug: string) {
+  const source = await prisma.trackedSource.findUnique({
+    where: { slug },
+    include: {
+      _count: {
+        select: {
+          subscriptions: {
+            where: { status: "active" },
+          },
+          sourceSubmissions: true,
+          updates: true,
+          reviewItems: true,
+          runs: true,
+        },
+      },
+    },
+  });
+
+  if (!source) {
+    return null;
+  }
+
+  const [registryMeta, recentRuns, recentUpdates, recentReviewItems] = await Promise.all([
+    getSourceRegistryMeta(source.slug),
+    prisma.sourceRun.findMany({
+      where: { sourceId: source.id },
+      orderBy: [{ targetDate: "desc" }, { finishedAt: "desc" }],
+      take: 5,
+      select: {
+        id: true,
+        targetDate: true,
+        status: true,
+        adapterName: true,
+        automationLevel: true,
+        candidateCount: true,
+        insertedCount: true,
+        updatedCount: true,
+        reviewItemCount: true,
+        finishedAt: true,
+      },
+    }),
+    prisma.sourceUpdate.findMany({
+      where: { sourceId: source.id },
+      orderBy: [{ targetDate: "desc" }, { publishedDate: "desc" }, { createdAt: "desc" }],
+      take: 5,
+      select: {
+        id: true,
+        slug: true,
+        title: true,
+        label: true,
+        isPublic: true,
+        targetDate: true,
+        publishedDate: true,
+        sourceUrl: true,
+      },
+    }),
+    prisma.sourceReviewItem.findMany({
+      where: { sourceId: source.id },
+      orderBy: [{ targetDate: "desc" }, { createdAt: "desc" }],
+      take: 5,
+      select: {
+        id: true,
+        targetDate: true,
+        status: true,
+        priority: true,
+        queueReason: true,
+        summary: true,
+        seedUrl: true,
+        createdAt: true,
+      },
+    }),
+  ]);
+  const acceptance = acceptanceStateFor(source.slug, registryMeta.reviewMode);
+
+  return {
+    id: source.id,
+    slug: source.slug,
+    name: source.name,
+    organizationName: source.organizationName || "",
+    description: source.description || "",
+    rootUrl: source.rootUrl,
+    category: source.category,
+    adapterType: source.adapterType,
+    sourceType: source.sourceType,
+    automationMode: source.automationMode,
+    timezone: source.timezone,
+    cadence: source.cadence,
+    isActive: source.isActive,
+    isPublic: source.isPublic,
+    reviewMode: registryMeta.reviewMode,
+    reviewModeLabel: registryMeta.reviewModeLabel,
+    acceptanceTier: acceptance.acceptanceTier,
+    acceptanceLabel: acceptance.acceptanceLabel,
+    acceptanceDescription: acceptance.acceptanceDescription,
+    includeKeywords: parseJsonList(source.includeKeywordsJson) || [],
+    seedUrls: parseJsonList(source.seedUrlsJson) || [],
+    lastSuccessfulRunAt: source.lastSuccessfulRunAt?.toISOString() || null,
+    createdAt: source.createdAt.toISOString(),
+    updatedAt: source.updatedAt.toISOString(),
+    counts: {
+      activeSubscriptions: source._count.subscriptions,
+      linkedRequests: source._count.sourceSubmissions,
+      updates: source._count.updates,
+      reviewItems: source._count.reviewItems,
+      runs: source._count.runs,
+    },
+    recentRuns: recentRuns.map((run) => ({
+      id: run.id,
+      targetDate: run.targetDate.toISOString().slice(0, 10),
+      status: run.status,
+      adapterName: run.adapterName,
+      automationLevel: run.automationLevel || "",
+      candidateCount: run.candidateCount,
+      insertedCount: run.insertedCount,
+      updatedCount: run.updatedCount,
+      reviewItemCount: run.reviewItemCount,
+      finishedAt: run.finishedAt.toISOString(),
+    })),
+    recentUpdates: recentUpdates.map((update) => ({
+      id: update.id,
+      slug: update.slug,
+      title: update.title,
+      label: update.label,
+      isPublic: update.isPublic,
+      date: (update.publishedDate || update.targetDate).toISOString().slice(0, 10),
+      sourceUrl: update.sourceUrl,
+    })),
+    recentReviewItems: recentReviewItems.map((item) => ({
+      id: item.id,
+      targetDate: item.targetDate.toISOString().slice(0, 10),
+      status: item.status,
+      priority: item.priority,
+      queueReason: item.queueReason,
+      summary: item.summary,
+      seedUrl: item.seedUrl || "",
+      createdAt: item.createdAt.toISOString(),
+    })),
+  };
+}
+
+export async function getWorkspaceTrackedSourceActivity(slug: string) {
+  return getWorkspaceTrackedSourceActivityWithFilters(slug, {});
+}
+
+type WorkspaceTrackedSourceActivityFilters = {
+  targetDate?: string;
+  runStatus?: string;
+  updateVisibility?: string;
+  reviewStatus?: string;
+};
+
+function normalizeActivityDate(value: string | undefined) {
+  return value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : "";
+}
+
+function normalizeRunStatus(value: string | undefined) {
+  const allowed = new Set(["success", "review_required", "failed", "empty", "skipped", "timeout"]);
+  return value && allowed.has(value) ? value : "";
+}
+
+function normalizeUpdateVisibility(value: string | undefined) {
+  return value === "public" || value === "private" ? value : "";
+}
+
+function normalizeReviewStatus(value: string | undefined) {
+  const allowed = new Set(["open", "reviewing", "resolved", "dismissed"]);
+  return value && allowed.has(value) ? value : "";
+}
+
+function matchesTargetDate(value: Date, targetDate: string) {
+  return !targetDate || value.toISOString().slice(0, 10) === targetDate;
+}
+
+export async function getWorkspaceTrackedSourceActivityWithFilters(
+  slug: string,
+  rawFilters: WorkspaceTrackedSourceActivityFilters,
+) {
+  const source = await prisma.trackedSource.findUnique({
+    where: { slug },
+    select: {
+      id: true,
+      slug: true,
+      name: true,
+      isPublic: true,
+      rootUrl: true,
+      lastSuccessfulRunAt: true,
+    },
+  });
+
+  if (!source) {
+    return null;
+  }
+
+  const filters = {
+    targetDate: normalizeActivityDate(rawFilters.targetDate),
+    runStatus: normalizeRunStatus(rawFilters.runStatus),
+    updateVisibility: normalizeUpdateVisibility(rawFilters.updateVisibility),
+    reviewStatus: normalizeReviewStatus(rawFilters.reviewStatus),
+  };
+  const runWhere = {
+    sourceId: source.id,
+    ...(filters.runStatus ? { status: filters.runStatus } : {}),
+  };
+  const updateWhere = {
+    sourceId: source.id,
+    ...(filters.updateVisibility === "public"
+      ? { isPublic: true }
+      : filters.updateVisibility === "private"
+        ? { isPublic: false }
+        : {}),
+  };
+  const reviewWhere = {
+    sourceId: source.id,
+    ...(filters.reviewStatus ? { status: filters.reviewStatus } : {}),
+  };
+
+  const [runs, updates, reviewItems] = await Promise.all([
+    prisma.sourceRun.findMany({
+      where: runWhere,
+      orderBy: [{ targetDate: "desc" }, { finishedAt: "desc" }],
+      take: 30,
+      select: {
+        id: true,
+        targetDate: true,
+        status: true,
+        adapterName: true,
+        automationLevel: true,
+        durationMs: true,
+        candidateCount: true,
+        insertedCount: true,
+        updatedCount: true,
+        reviewItemCount: true,
+        finishedAt: true,
+      },
+    }),
+    prisma.sourceUpdate.findMany({
+      where: updateWhere,
+      orderBy: [{ targetDate: "desc" }, { publishedDate: "desc" }, { createdAt: "desc" }],
+      take: 30,
+      select: {
+        id: true,
+        slug: true,
+        title: true,
+        label: true,
+        summary: true,
+        isPublic: true,
+        targetDate: true,
+        publishedDate: true,
+        sourceUrl: true,
+      },
+    }),
+    prisma.sourceReviewItem.findMany({
+      where: reviewWhere,
+      orderBy: [{ targetDate: "desc" }, { createdAt: "desc" }],
+      take: 30,
+      select: {
+        id: true,
+        targetDate: true,
+        status: true,
+        priority: true,
+        queueReason: true,
+        summary: true,
+        seedUrl: true,
+        createdAt: true,
+        resolvedAt: true,
+      },
+    }),
+  ]);
+
+  const filteredRuns = runs.filter((run) => matchesTargetDate(run.targetDate, filters.targetDate));
+  const filteredUpdates = updates.filter((update) =>
+    matchesTargetDate(update.targetDate, filters.targetDate),
+  );
+  const filteredReviewItems = reviewItems.filter((item) =>
+    matchesTargetDate(item.targetDate, filters.targetDate),
+  );
+  const latestRecordedRun = runs[0];
+
+  return {
+    source,
+    filters,
+    latestRecordedRun: latestRecordedRun
+      ? {
+          id: latestRecordedRun.id,
+          targetDate: latestRecordedRun.targetDate.toISOString().slice(0, 10),
+          status: latestRecordedRun.status,
+          finishedAt: latestRecordedRun.finishedAt.toISOString(),
+        }
+      : null,
+    lastSuccessfulRunAt: source.lastSuccessfulRunAt?.toISOString() || null,
+    stats: {
+      runCount: filteredRuns.length,
+      successfulRunCount: filteredRuns.filter((run) => run.status === "success").length,
+      updateCount: filteredUpdates.length,
+      publicUpdateCount: filteredUpdates.filter((update) => update.isPublic).length,
+      reviewItemCount: filteredReviewItems.length,
+      openReviewItemCount: filteredReviewItems.filter((item) => item.status === "open" || item.status === "reviewing").length,
+    },
+    runs: filteredRuns.map((run) => ({
+      id: run.id,
+      targetDate: run.targetDate.toISOString().slice(0, 10),
+      status: run.status,
+      adapterName: run.adapterName,
+      automationLevel: run.automationLevel || "",
+      durationMs: run.durationMs,
+      candidateCount: run.candidateCount,
+      insertedCount: run.insertedCount,
+      updatedCount: run.updatedCount,
+      reviewItemCount: run.reviewItemCount,
+      finishedAt: run.finishedAt.toISOString(),
+    })),
+    updates: filteredUpdates.map((update) => ({
+      id: update.id,
+      slug: update.slug,
+      title: update.title,
+      label: update.label,
+      summary: update.summary || "",
+      isPublic: update.isPublic,
+      date: (update.publishedDate || update.targetDate).toISOString().slice(0, 10),
+      sourceUrl: update.sourceUrl,
+    })),
+    reviewItems: filteredReviewItems.map((item) => ({
+      id: item.id,
+      targetDate: item.targetDate.toISOString().slice(0, 10),
+      status: item.status,
+      priority: item.priority,
+      queueReason: item.queueReason,
+      summary: item.summary,
+      seedUrl: item.seedUrl || "",
+      createdAt: item.createdAt.toISOString(),
+      resolvedAt: item.resolvedAt?.toISOString() || null,
+    })),
+  };
+}
+
+export async function getWorkspaceTrackedSourceRunDetail(slug: string, runId: string) {
+  const source = await prisma.trackedSource.findUnique({
+    where: { slug },
+    select: {
+      id: true,
+      slug: true,
+      name: true,
+    },
+  });
+
+  if (!source) {
+    return null;
+  }
+
+  const run = await prisma.sourceRun.findFirst({
+    where: {
+      id: runId,
+      sourceId: source.id,
+    },
+    select: {
+      id: true,
+      targetDate: true,
+      adapterName: true,
+      status: true,
+      errorClass: true,
+      automationLevel: true,
+      attemptCount: true,
+      durationMs: true,
+      candidateCount: true,
+      fetchedCount: true,
+      normalizedCount: true,
+      insertedCount: true,
+      updatedCount: true,
+      reviewItemCount: true,
+      notesJson: true,
+      metadataJson: true,
+      startedAt: true,
+      finishedAt: true,
+      createdAt: true,
+    },
+  });
+
+  if (!run) {
+    return null;
+  }
+
+  const notesPayload = parseJsonValue(run.notesJson) as
+    | { notes?: unknown; review_items?: unknown }
+    | null;
+  const metadata = parseJsonValue(run.metadataJson);
+  const notes = Array.isArray(notesPayload?.notes)
+    ? notesPayload?.notes.filter((item): item is string => typeof item === "string")
+    : [];
+  const reviewItems = Array.isArray(notesPayload?.review_items)
+    ? notesPayload?.review_items
+    : [];
+  const runTargetDate = run.targetDate.toISOString().slice(0, 10);
+  const [candidateUpdates, candidateReviewItems] = await Promise.all([
+    prisma.sourceUpdate.findMany({
+      where: {
+        sourceId: source.id,
+      },
+      orderBy: [{ createdAt: "desc" }, { publishedDate: "desc" }],
+      take: 20,
+      select: {
+        id: true,
+        slug: true,
+        title: true,
+        isPublic: true,
+        targetDate: true,
+        createdAt: true,
+      },
+    }),
+    prisma.sourceReviewItem.findMany({
+      where: {
+        sourceId: source.id,
+      },
+      orderBy: [{ createdAt: "desc" }],
+      take: 20,
+      select: {
+        id: true,
+        summary: true,
+        status: true,
+        targetDate: true,
+        createdAt: true,
+      },
+    }),
+  ]);
+  const relatedUpdates = candidateUpdates
+    .filter((item) => matchesTargetDate(item.targetDate, runTargetDate))
+    .slice(0, 5);
+  const relatedReviewItems = candidateReviewItems
+    .filter((item) => matchesTargetDate(item.targetDate, runTargetDate))
+    .slice(0, 5);
+
+  return {
+    source,
+    run: {
+      id: run.id,
+      targetDate: run.targetDate.toISOString().slice(0, 10),
+      adapterName: run.adapterName,
+      status: run.status,
+      errorClass: run.errorClass || "",
+      automationLevel: run.automationLevel || "",
+      attemptCount: run.attemptCount,
+      durationMs: run.durationMs,
+      candidateCount: run.candidateCount,
+      fetchedCount: run.fetchedCount,
+      normalizedCount: run.normalizedCount,
+      insertedCount: run.insertedCount,
+      updatedCount: run.updatedCount,
+      reviewItemCount: run.reviewItemCount,
+      startedAt: run.startedAt.toISOString(),
+      finishedAt: run.finishedAt.toISOString(),
+      createdAt: run.createdAt.toISOString(),
+      notes,
+      reviewItems,
+      metadata,
+    },
+    relatedArtifacts: {
+      updates: relatedUpdates.map((item) => ({
+        id: item.id,
+        slug: item.slug,
+        title: item.title,
+        isPublic: item.isPublic,
+        createdAt: item.createdAt.toISOString(),
+      })),
+      reviewItems: relatedReviewItems.map((item) => ({
+        id: item.id,
+        summary: item.summary,
+        status: item.status,
+        createdAt: item.createdAt.toISOString(),
+      })),
+    },
+  };
+}
+
+export async function getWorkspaceTrackedSourceUpdateDetail(slug: string, updateSlug: string) {
+  const source = await prisma.trackedSource.findUnique({
+    where: { slug },
+    select: {
+      id: true,
+      slug: true,
+      name: true,
+      category: true,
+      timezone: true,
+      rootUrl: true,
+      includeKeywordsJson: true,
+    },
+  });
+
+  if (!source) {
+    return null;
+  }
+
+  const update = await prisma.sourceUpdate.findFirst({
+    where: {
+      sourceId: source.id,
+      slug: updateSlug,
+    },
+    select: {
+      id: true,
+      slug: true,
+      title: true,
+      sourceUrl: true,
+      targetDate: true,
+      publishedDate: true,
+      updatedDate: true,
+      summary: true,
+      bodyText: true,
+      label: true,
+      matchedKeywordsJson: true,
+      isPublic: true,
+      createdAt: true,
+      updatedAt: true,
+    },
+  });
+
+  if (!update) {
+    return null;
+  }
+
+  const related = await prisma.sourceUpdate.findMany({
+    where: {
+      sourceId: source.id,
+      id: { not: update.id },
+    },
+    orderBy: [{ targetDate: "desc" }, { publishedDate: "desc" }, { createdAt: "desc" }],
+    take: 5,
+    select: {
+      slug: true,
+      title: true,
+      label: true,
+      isPublic: true,
+    },
+  });
+
+  const firstBodyLine = (update.bodyText || "")
+    .split(/\n+/)
+    .map((item) => item.trim())
+    .filter(Boolean)[0];
+
+  return {
+    source: {
+      slug: source.slug,
+      name: source.name,
+      category: source.category,
+      timezone: source.timezone,
+      rootUrl: source.rootUrl,
+      includeKeywords: parseJsonList(source.includeKeywordsJson) || [],
+    },
+    update: {
+      id: update.id,
+      slug: update.slug,
+      title: update.title,
+      sourceUrl: update.sourceUrl,
+      date: (update.publishedDate || update.updatedDate || update.targetDate).toISOString().slice(0, 10),
+      targetDate: update.targetDate.toISOString().slice(0, 10),
+      summary: update.summary || "",
+      bodyText: update.bodyText || "",
+      firstBodyLine: firstBodyLine || "",
+      label: update.label,
+      matchedKeywords: parseJsonList(update.matchedKeywordsJson) || [],
+      isPublic: update.isPublic,
+      createdAt: update.createdAt.toISOString(),
+      updatedAt: update.updatedAt.toISOString(),
+    },
+    relatedUpdates: related.map((item) => ({
+      slug: item.slug,
+      title: item.title,
+      label: item.label,
+      isPublic: item.isPublic,
+    })),
+  };
+}
+
+export async function getWorkspaceTrackedSourceReviewItemDetail(slug: string, reviewItemId: string) {
+  const source = await prisma.trackedSource.findUnique({
+    where: { slug },
+    select: {
+      id: true,
+      slug: true,
+      name: true,
+      category: true,
+      timezone: true,
+      rootUrl: true,
+    },
+  });
+
+  if (!source) {
+    return null;
+  }
+
+  const reviewItem = await prisma.sourceReviewItem.findFirst({
+    where: {
+      id: reviewItemId,
+      sourceId: source.id,
+    },
+    include: {
+      source: {
+        select: {
+          slug: true,
+          name: true,
+          rootUrl: true,
+          description: true,
+          includeKeywordsJson: true,
+          seedUrlsJson: true,
+        },
+      },
+    },
+  });
+
+  if (!reviewItem) {
+    return null;
+  }
+
+  const [details, relatedReviewItems] = await Promise.all([
+    buildReviewItemDetails(reviewItem),
+    prisma.sourceReviewItem.findMany({
+      where: {
+        sourceId: source.id,
+        id: { not: reviewItem.id },
+      },
+      orderBy: [{ targetDate: "desc" }, { createdAt: "desc" }],
+      take: 5,
+      select: {
+        id: true,
+        targetDate: true,
+        status: true,
+        priority: true,
+        summary: true,
+      },
+    }),
+  ]);
+
+  return {
+    source,
+    reviewItem: {
+      id: reviewItem.id,
+      targetDate: reviewItem.targetDate.toISOString().slice(0, 10),
+      status: reviewItem.status,
+      priority: reviewItem.priority,
+      queueReason: reviewItem.queueReason,
+      summary: reviewItem.summary,
+      seedUrl: reviewItem.seedUrl || "",
+      dedupeKey: reviewItem.dedupeKey,
+      createdAt: reviewItem.createdAt.toISOString(),
+      resolvedAt: reviewItem.resolvedAt?.toISOString() || null,
+      details,
+      rawDetailsJson: reviewItem.detailsJson,
+    },
+    relatedReviewItems: relatedReviewItems.map((item) => ({
+      id: item.id,
+      targetDate: item.targetDate.toISOString().slice(0, 10),
+      status: item.status,
+      priority: item.priority,
+      summary: item.summary,
+    })),
+  };
+}
+
 export async function getPublicUpdatePageData(sourceSlug: string, updateSlug: string) {
   const registryMeta = await getSourceRegistryMeta(sourceSlug);
-  if (registryMeta.isReviewOnly) {
+  if (registryMeta.isReviewOnly || acceptanceStateFor(sourceSlug, registryMeta.reviewMode).acceptanceTier !== "stable") {
     return null;
   }
 
@@ -1285,6 +2088,81 @@ export async function updateManagedSubscription(input: unknown) {
   };
 }
 
+export async function updateTrackedSource(slug: string, input: unknown) {
+  const parsed = trackedSourceUpdateSchema.parse(input);
+  const existing = await prisma.trackedSource.findUnique({
+    where: { slug },
+    select: { id: true },
+  });
+
+  if (!existing) {
+    throw new Error("Tracked source not found.");
+  }
+
+  return prisma.trackedSource.update({
+    where: { id: existing.id },
+    data: {
+      name: parsed.name,
+      organizationName: parsed.organizationName || null,
+      description: parsed.description || null,
+      rootUrl: parsed.rootUrl,
+      category: parsed.category,
+      adapterType: parsed.adapterType,
+      sourceType: parsed.sourceType,
+      automationMode: parsed.automationMode,
+      timezone: parsed.timezone,
+      cadence: parsed.cadence,
+      isActive: parsed.isActive,
+      isPublic: parsed.isPublic,
+      seedUrlsJson: JSON.stringify(uniqueList(parsed.seedUrls)),
+      includeKeywordsJson: JSON.stringify(uniqueList(parsed.includeKeywords)),
+    },
+  });
+}
+
+export async function importMissingTrackedSourcesFromManifest() {
+  const manifest = await loadSourceManifest();
+  const existing = await prisma.trackedSource.findMany({
+    select: {
+      slug: true,
+    },
+  });
+  const existingSlugSet = new Set(existing.map((item) => item.slug));
+  const missing = manifest.filter((item) => !existingSlugSet.has(item.slug));
+
+  for (const source of missing) {
+    await prisma.trackedSource.create({
+      data: {
+        slug: source.slug,
+        name: source.name,
+        organizationName: source.organizationName || null,
+        description: source.description || null,
+        rootUrl: source.rootUrl,
+        category: source.category,
+        adapterType: source.adapterType,
+        sourceType: source.sourceType,
+        automationMode: source.automationMode,
+        language: source.language,
+        trustTier: source.trustTier,
+        includeKeywordsJson: jsonArrayOrNull(source.includeKeywords),
+        excludeKeywordsJson: jsonArrayOrNull(source.excludeKeywords),
+        seedUrlsJson: jsonArrayOrNull(source.seedUrls),
+        detailPatternsJson: jsonArrayOrNull(source.detailPatterns),
+        timezone: source.timezone,
+        cadence: source.cadence,
+        isActive: source.isActive,
+        isPublic: source.isPublic,
+      },
+    });
+  }
+
+  return {
+    createdCount: missing.length,
+    createdSlugs: missing.map((item) => item.slug),
+    skippedCount: manifest.length - missing.length,
+  };
+}
+
 export async function createSourceSubmission(input: unknown) {
   const parsed = sourceSubmissionSchema.parse(input);
   return prisma.sourceSubmission.create({
@@ -1309,5 +2187,153 @@ export async function createFeedbackSubmission(input: unknown) {
       page: parsed.page || null,
       status: "new",
     },
+  });
+}
+
+export async function reviewSourceSubmission(id: string, input: unknown) {
+  const parsed = sourceSubmissionReviewSchema.parse(input);
+  const trackedSourceId = parsed.trackedSourceId || null;
+
+  if (parsed.status === "implemented" && !trackedSourceId) {
+    throw new Error("Implemented source requests must be linked to a tracked source.");
+  }
+
+  if (trackedSourceId) {
+    const trackedSource = await prisma.trackedSource.findUnique({
+      where: { id: trackedSourceId },
+      select: { id: true },
+    });
+
+    if (!trackedSource) {
+      throw new Error("Tracked source not found.");
+    }
+  }
+
+  return prisma.sourceSubmission.update({
+    where: { id },
+    data: {
+      status: parsed.status,
+      reviewNotes: parsed.reviewNotes || null,
+      trackedSourceId,
+      reviewedAt: parsed.status === "new" ? null : new Date(),
+    },
+  });
+}
+
+export async function reviewFeedbackSubmission(id: string, input: unknown) {
+  const parsed = feedbackReviewSchema.parse(input);
+  const resolvedAt =
+    parsed.status === "resolved" || parsed.status === "dismissed"
+      ? new Date()
+      : null;
+
+  return prisma.feedbackSubmission.update({
+    where: { id },
+    data: {
+      status: parsed.status,
+      adminNotes: parsed.adminNotes || null,
+      resolvedAt,
+    },
+  });
+}
+
+function slugify(value: string) {
+  return value
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 80);
+}
+
+function automationModeForAdapter(adapterType: "hasil" | "generic-html" | "rss" | "manual") {
+  switch (adapterType) {
+    case "manual":
+      return "manual";
+    case "rss":
+      return "rss";
+    default:
+      return "html";
+  }
+}
+
+export async function createTrackedSourceFromSubmission(id: string, input: unknown) {
+  const parsed = trackedSourceFromSubmissionSchema.parse(input);
+  const submission = await prisma.sourceSubmission.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      siteName: true,
+      siteUrl: true,
+      description: true,
+      requestedCategory: true,
+      trackedSourceId: true,
+      reviewNotes: true,
+    },
+  });
+
+  if (!submission) {
+    throw new Error("Source request not found.");
+  }
+
+  if (submission.trackedSourceId) {
+    throw new Error("This source request is already linked to a tracked source.");
+  }
+
+  const slug = slugify(parsed.slug);
+
+  if (!slug) {
+    throw new Error("Tracked source slug is required.");
+  }
+
+  const existing = await prisma.trackedSource.findUnique({
+    where: { slug },
+    select: { id: true },
+  });
+
+  if (existing) {
+    throw new Error("Tracked source slug already exists.");
+  }
+
+  const category = submission.requestedCategory || "other";
+  const now = new Date();
+
+  return prisma.$transaction(async (tx) => {
+    const trackedSource = await tx.trackedSource.create({
+      data: {
+        slug,
+        name: submission.siteName,
+        description: submission.description,
+        rootUrl: submission.siteUrl,
+        category,
+        adapterType: parsed.adapterType,
+        sourceType: "official-website",
+        automationMode: automationModeForAdapter(parsed.adapterType),
+        language: "en",
+        trustTier: "official",
+        timezone: parsed.timezone,
+        cadence: "daily",
+        isActive: false,
+        isPublic: false,
+        seedUrlsJson: JSON.stringify([submission.siteUrl]),
+      },
+    });
+
+    const reviewNotes = parsed.reviewNotes || submission.reviewNotes || null;
+
+    const updatedSubmission = await tx.sourceSubmission.update({
+      where: { id: submission.id },
+      data: {
+        status: "implemented",
+        reviewNotes,
+        trackedSourceId: trackedSource.id,
+        reviewedAt: now,
+      },
+    });
+
+    return {
+      submission: updatedSubmission,
+      trackedSource,
+    };
   });
 }
