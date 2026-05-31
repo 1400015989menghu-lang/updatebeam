@@ -25,7 +25,7 @@ async function readTextSafe(filePath: string): Promise<string | null> {
   }
 }
 
-function toSummaryValue(record: JsonRecord | null, pathKeys: string[], fallback = "未生成") {
+function toSummaryValue(record: JsonRecord | null, pathKeys: string[], fallback = "—") {
   let current: unknown = record;
   for (const key of pathKeys) {
     if (!current || typeof current !== "object" || !(key in current)) {
@@ -39,64 +39,41 @@ function toSummaryValue(record: JsonRecord | null, pathKeys: string[], fallback 
   return String(current);
 }
 
-function buildReportCard(input: {
-  title: string;
-  description: string;
-  status: string;
-  pathLabel: string;
-  command: string;
-  anchor: string;
-}) {
-  return {
-    ...input,
-    statusBadgeClass:
-      input.status === "未生成"
-        ? "border-amber-200 bg-amber-100 text-amber-800"
-        : "border-emerald-200 bg-emerald-100 text-emerald-800",
-  };
-}
-
-function formatCount(value: number) {
-  return `${value} 张`;
-}
-
-function formatMasterSyncStatusLabel(value: string | null | undefined) {
+function masterSyncStatusLabel(value: string | null | undefined) {
   switch (value) {
     case "RUNNING":
-      return "同步中";
+      return "Syncing";
     case "SUCCEEDED":
-      return "同步成功";
+      return "Synced";
     case "FAILED":
-      return "同步失败";
+      return "Sync failed";
     default:
-      return "未同步";
+      return "Not run yet";
   }
 }
 
-function buildNormalPolicySummary(normalRequiresAccountantConfirmation: boolean) {
+function normalPolicySummary(normalRequiresAccountantConfirmation: boolean) {
   return normalRequiresAccountantConfirmation
-    ? "普通票据需内部会计确认后同步。"
-    : "普通票据会直接自动同步。";
+    ? "Standard documents require accountant confirmation before sync."
+    : "Standard documents sync automatically.";
 }
 
-function buildHighRiskPolicySummary(input: {
+function highRiskPolicySummary(input: {
   highRiskRequiresConfirmation: boolean;
   highRiskConfirmationMode: "ACCOUNTANT_ONLY" | "ACCOUNTANT_OR_CUSTOMER";
 }) {
   if (!input.highRiskRequiresConfirmation) {
-    return "高风险 / 高金额 / 低置信度票据也会自动同步。";
+    return "High-risk, high-amount and low-confidence documents sync automatically.";
   }
 
   return input.highRiskConfirmationMode === "ACCOUNTANT_ONLY"
-    ? "高风险 / 高金额 / 低置信度票据需会计确认后同步。"
-    : "高风险 / 高金额 / 低置信度票据需客户或会计确认后同步。";
+    ? "High-risk, high-amount and low-confidence documents require accountant confirmation."
+    : "High-risk, high-amount and low-confidence documents require accountant or customer confirmation.";
 }
-
-type ActionTone = "danger" | "warning" | "normal";
 
 function formatDateTime(value: string | null | undefined) {
   if (!value) {
-    return "未生成";
+    return "—";
   }
 
   const date = new Date(value);
@@ -132,12 +109,11 @@ export default async function FinanceDeliveryCenterPage({
   });
 
   const financeBase = `/app/workspaces/${encodeURIComponent(workspaceSlug)}/finance`;
+  const settingsBase = `/app/workspaces/${encodeURIComponent(workspaceSlug)}/settings`;
   const rootDir = process.cwd();
   const outputDir = path.join(rootDir, "output", "finance-delivery-report");
 
   const deliveryReportPath = path.join(outputDir, "DELIVERY_REPORT.md");
-  const runbookPath = path.join(outputDir, "OPERATOR_RUNBOOK.md");
-  const checklistPath = path.join(outputDir, "LAUNCH_DAY_CHECKLIST.md");
   const deliverySummaryPath = path.join(outputDir, "report.json");
   const scenarioReportPath = path.join(
     rootDir,
@@ -154,11 +130,9 @@ export default async function FinanceDeliveryCenterPage({
     "report.json",
   );
 
-  const [deliveryMarkdown, runbookMarkdown, checklistMarkdown, deliverySummary, scenarioReport, goLiveSummary, backendAudit, resendLiveReport, policy, workspace] =
+  const [deliveryMarkdown, deliverySummary, scenarioReport, goLiveSummary, backendAudit, resendLiveReport, policy, workspace] =
     await Promise.all([
       readTextSafe(deliveryReportPath),
-      readTextSafe(runbookPath),
-      readTextSafe(checklistPath),
       readJsonSafe(deliverySummaryPath),
       readJsonSafe(scenarioReportPath),
       readJsonSafe(goLiveReportPath),
@@ -210,45 +184,10 @@ export default async function FinanceDeliveryCenterPage({
       }),
     ]);
 
-  const cards = [
-    buildReportCard({
-      title: "总交付报告",
-      description: "看场景 A / C / E、后端审计、Resend 发信与上线配置的总结果。",
-      status:
-        deliveryMarkdown &&
-        deliverySummary
-          ? `${toSummaryValue(deliverySummary, ["overall", "backendAudit", "passedChecks"])}/${toSummaryValue(
-              deliverySummary,
-              ["overall", "backendAudit", "totalChecks"],
-            )} 通过`
-          : "未生成",
-      pathLabel: "output/finance-delivery-report/DELIVERY_REPORT.md",
-      command: "npm run check:finance:delivery-report",
-      anchor: "delivery-report",
-    }),
-    buildReportCard({
-      title: "操作手册",
-      description: "给非技术用户的完整执行说明，覆盖场景 A、C、E 和日常复检。",
-      status: runbookMarkdown ? "已生成" : "未生成",
-      pathLabel: "output/finance-delivery-report/OPERATOR_RUNBOOK.md",
-      command: "npm run check:finance:operator-runbook",
-      anchor: "operator-runbook",
-    }),
-    buildReportCard({
-      title: "上线当天清单",
-      description: "只保留上线当天最该做的动作、通过标准和失败排查入口。",
-      status: checklistMarkdown ? "已生成" : "未生成",
-      pathLabel: "output/finance-delivery-report/LAUNCH_DAY_CHECKLIST.md",
-      command: "npm run check:finance:launch-day-checklist",
-      anchor: "launch-day-checklist",
-    }),
-  ];
-
   const goLivePassed = toSummaryValue(goLiveSummary, ["summary", "passedChecks"]);
   const goLiveTotal = toSummaryValue(goLiveSummary, ["summary", "totalChecks"]);
   const auditPassed = toSummaryValue(backendAudit, ["passedChecks"]);
   const auditTotal = toSummaryValue(backendAudit, ["totalChecks"]);
-  const auditPercent = toSummaryValue(backendAudit, ["completionPercent"]);
   const deliveryGeneratedAt = formatDateTime(toSummaryValue(deliverySummary, ["generatedAt"], ""));
   const goLiveCheckedAt = formatDateTime(toSummaryValue(goLiveSummary, ["checkedAt"], ""));
   const backendCheckedAt = formatDateTime(toSummaryValue(backendAudit, ["checkedAt"], ""));
@@ -284,80 +223,20 @@ export default async function FinanceDeliveryCenterPage({
   ).length;
   const syncFailures = documents.filter((item) => item.status === "SYNC_FAILED").length;
 
-  const runtimeCards = [
-    {
-      title: "SQL 连接状态",
-      value: sqlConnection?.syncEnabled ? "已启用" : "未启用",
-      detail: `最近状态：${formatMasterSyncStatusLabel(sqlConnection?.lastSyncStatus || null)}`,
-      href: `${financeBase}/../settings#finance-sql-settings`,
-      actionLabel: "查看 SQL 设置",
-    },
-    {
-      title: "最近主数据同步",
-      value: latestMasterSync ? formatMasterSyncStatusLabel(latestMasterSync.status) : "未同步",
-      detail: latestMasterSync
-        ? `客户 ${latestMasterSync.customerCount} / 供应商 ${latestMasterSync.supplierCount} / 存货 ${latestMasterSync.stockItemCount}`
-        : "还没有主数据同步记录",
-      href: `${financeBase}/contacts`,
-      actionLabel: "查看基础资料",
-    },
-    {
-      title: "普通票据策略",
-      value: policy.normalRequiresAccountantConfirmation ? "需会计确认" : "自动同步",
-      detail: buildNormalPolicySummary(policy.normalRequiresAccountantConfirmation),
-      href: `${financeBase}/../settings#finance-policy-settings`,
-      actionLabel: "查看策略设置",
-    },
-    {
-      title: "高风险票据策略",
-      value: policy.highRiskRequiresConfirmation ? "需要确认" : "自动同步",
-      detail: buildHighRiskPolicySummary({
-        highRiskRequiresConfirmation: policy.highRiskRequiresConfirmation,
-        highRiskConfirmationMode: policy.highRiskConfirmationMode,
-      }),
-      href: `${financeBase}/../settings#finance-policy-settings`,
-      actionLabel: "查看策略设置",
-    },
-  ];
-
-  const scenarioRuntimeCards = [
-    {
-      title: "场景 A 销售",
-      summary: `待处理 ${formatCount(salesPending)}，已同步 ${formatCount(salesSynced)}`,
-      detail: "重点看销售票据的会计确认、客户确认与 customerinvoice 回执。",
-      href: `${financeBase}/scenarios/sales`,
-      actionLabel: "打开场景 A 剧本",
-    },
-    {
-      title: "场景 C 采购",
-      summary: `待处理 ${formatCount(purchasePending)}，已同步 ${formatCount(purchaseSynced)}`,
-      detail: "重点看供应商归属确认、SUPPLIERINVOICE 目标对象与同步回执。",
-      href: `${financeBase}/scenarios/purchase`,
-      actionLabel: "打开场景 C 剧本",
-    },
-    {
-      title: "场景 E 运营",
-      summary: `高风险待确认 ${formatCount(highRiskOpen)}，邮件失败 ${formatCount(mailFailures)}，同步失败 ${formatCount(syncFailures)}`,
-      detail: "重点看 AI 证据卡、确认队列和同步失败记录的处理压力。",
-      href: `${financeBase}/scenarios/ai-ops`,
-      actionLabel: "打开场景 E 剧本",
-    },
-  ];
-
   const now = new Date();
   const staleThresholdMs = 24 * 60 * 60 * 1000;
   const reportFreshnessWarnings: string[] = [];
   if (!deliveryGeneratedDate || now.getTime() - deliveryGeneratedDate.getTime() > staleThresholdMs) {
-    reportFreshnessWarnings.push("总交付报告不是最近 24 小时内生成的。");
+    reportFreshnessWarnings.push("The delivery report was not generated in the last 24 hours.");
   }
   if (!goLiveCheckedDate || now.getTime() - goLiveCheckedDate.getTime() > staleThresholdMs) {
-    reportFreshnessWarnings.push("go-live 配置检查不是最近 24 小时内运行的。");
+    reportFreshnessWarnings.push("The go-live configuration check was not run in the last 24 hours.");
   }
   if (!backendCheckedDate || now.getTime() - backendCheckedDate.getTime() > staleThresholdMs) {
-    reportFreshnessWarnings.push("后端审计不是最近 24 小时内运行的。");
+    reportFreshnessWarnings.push("The backend audit was not run in the last 24 hours.");
   }
   if (!resendCheckedDate || now.getTime() - resendCheckedDate.getTime() > staleThresholdMs) {
-    reportFreshnessWarnings.push("Resend 真实发信验证不是最近 24 小时内运行的。");
+    reportFreshnessWarnings.push("The live email delivery check was not run in the last 24 hours.");
   }
 
   const scenarioAcceptancePassed =
@@ -369,702 +248,466 @@ export default async function FinanceDeliveryCenterPage({
   const backendAuditPassed = auditPassed === auditTotal;
   const goLiveReady = goLivePassed === goLiveTotal;
   const resendLiveOk = Boolean(resendLiveReport?.ok);
+  const reportAvailable = Boolean(deliveryMarkdown);
   const criticalBlockers: string[] = [];
 
   if (!sqlConnection?.syncEnabled) {
-    criticalBlockers.push("SQL 连接还没有启用。");
+    criticalBlockers.push("SQL connection is not enabled yet.");
   }
   if (!latestMasterSync || latestMasterSync.status !== "SUCCEEDED") {
-    criticalBlockers.push("最近一次主数据同步不是成功状态。");
+    criticalBlockers.push("The latest master data sync did not succeed.");
   }
   if (!scenarioAcceptancePassed) {
-    criticalBlockers.push("场景 A / C / E 验收还没有全部通过。");
+    criticalBlockers.push("Sales, purchase and operations acceptance has not fully passed.");
   }
   if (!backendAuditPassed) {
-    criticalBlockers.push("后端审计还没有全部通过。");
+    criticalBlockers.push("The backend audit has not fully passed.");
   }
   if (!goLiveReady) {
-    criticalBlockers.push("go-live 配置检查还没有全部通过。");
+    criticalBlockers.push("The go-live configuration check has not fully passed.");
   }
   if (!resendLiveOk) {
-    criticalBlockers.push("Resend 真实发信验证还没有通过。");
+    criticalBlockers.push("The live email delivery check has not passed.");
   }
   criticalBlockers.push(...reportFreshnessWarnings);
 
   const launchReady = criticalBlockers.length === 0;
-  const baseFoundationReady = Boolean(sqlConnection?.syncEnabled) && latestMasterSync?.status === "SUCCEEDED";
-  const scenarioReadiness = [
-    {
-      title: "场景 A 销售",
-      ready:
-        baseFoundationReady &&
-        backendAuditPassed &&
-        scenarioAcceptancePassed &&
-        resendLiveOk,
-      verifiedAt: scenarioAcceptanceGeneratedAt,
-      blockerReasons: [
-        !baseFoundationReady ? "SQL 连接或主数据同步未就绪。" : null,
-        !backendAuditPassed ? "后端审计未全部通过。" : null,
-        !scenarioAcceptancePassed ? "场景验收未全部通过。" : null,
-        !resendLiveOk ? "客户确认邮件链路未验证通过。" : null,
-      ].filter(Boolean) as string[],
-      detail: `当前销售待处理 ${formatCount(salesPending)}，已同步 ${formatCount(salesSynced)}。`,
-      href: `${financeBase}/scenarios/sales`,
-      actionLabel: "打开场景 A 剧本",
-    },
-    {
-      title: "场景 C 采购",
-      ready: baseFoundationReady && backendAuditPassed && scenarioAcceptancePassed,
-      verifiedAt: scenarioAcceptanceGeneratedAt,
-      blockerReasons: [
-        !baseFoundationReady ? "SQL 连接或主数据同步未就绪。" : null,
-        !backendAuditPassed ? "后端审计未全部通过。" : null,
-        !scenarioAcceptancePassed ? "场景验收未全部通过。" : null,
-      ].filter(Boolean) as string[],
-      detail: `当前采购待处理 ${formatCount(purchasePending)}，已同步 ${formatCount(purchaseSynced)}。`,
-      href: `${financeBase}/scenarios/purchase`,
-      actionLabel: "打开场景 C 剧本",
-    },
-    {
-      title: "场景 E 运营",
-      ready:
-        backendAuditPassed &&
-        scenarioAcceptancePassed &&
-        goLiveReady &&
-        reportFreshnessWarnings.length === 0,
-      verifiedAt: scenarioAcceptanceGeneratedAt,
-      blockerReasons: [
-        !backendAuditPassed ? "后端审计未全部通过。" : null,
-        !scenarioAcceptancePassed ? "场景验收未全部通过。" : null,
-        !goLiveReady ? "go-live 检查未全部通过。" : null,
-        reportFreshnessWarnings.length > 0 ? "关键报告不是最近 24 小时内生成。" : null,
-      ].filter(Boolean) as string[],
-      detail: `当前高风险待确认 ${formatCount(highRiskOpen)}，邮件失败 ${formatCount(mailFailures)}，同步失败 ${formatCount(syncFailures)}。`,
-      href: `${financeBase}/scenarios/ai-ops`,
-      actionLabel: "打开场景 E 剧本",
-    },
-  ];
+  const baseFoundationReady =
+    Boolean(sqlConnection?.syncEnabled) && latestMasterSync?.status === "SUCCEEDED";
+
+  type ToneKey = "ok" | "warn" | "danger" | "info" | "soft";
+  const toneBadge: Record<ToneKey, string> = {
+    ok: "bg-ok-soft text-ok",
+    warn: "bg-warn-soft text-warn",
+    danger: "bg-danger-soft text-danger",
+    info: "bg-info-soft text-info",
+    soft: "bg-secondary text-muted-foreground",
+  };
+
+  function StatusPill({ tone, children }: { tone: ToneKey; children: string }) {
+    return (
+      <span
+        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${toneBadge[tone]}`}
+      >
+        <span className="h-1.5 w-1.5 rounded-full bg-current" />
+        {children}
+      </span>
+    );
+  }
+
+  // ----- KPI row -----
+  const kpis = [
+    { label: "Go-live decision", value: launchReady ? "Ready" : "Blocked", tone: launchReady ? "ok" : "danger" },
+    { label: "Open blockers", value: String(criticalBlockers.length), tone: criticalBlockers.length ? "warn" : "ok" },
+    { label: "High-risk awaiting", value: String(highRiskOpen), tone: highRiskOpen ? "warn" : "ok" },
+    { label: "Email failures", value: String(mailFailures), tone: mailFailures ? "danger" : "ok" },
+    { label: "Sync failures", value: String(syncFailures), tone: syncFailures ? "danger" : "ok" },
+  ] as const;
+
+  // ----- Launch gates -----
   const launchGates = [
     {
-      title: "SQL 连接",
+      title: "SQL connection",
       passed: Boolean(sqlConnection?.syncEnabled),
-      detail: sqlConnection?.syncEnabled ? "SQL 同步已启用。" : "SQL 同步尚未启用。",
-      href: `${financeBase}/../settings#finance-sql-settings`,
-      actionLabel: "去检查 SQL 设置",
+      detail: sqlConnection?.syncEnabled ? "SQL sync is enabled." : "SQL sync is not enabled yet.",
+      href: `${settingsBase}#finance-sql-settings`,
     },
     {
-      title: "主数据同步",
+      title: "Master data sync",
       passed: latestMasterSync?.status === "SUCCEEDED",
       detail:
         latestMasterSync?.status === "SUCCEEDED"
-          ? "最近一次主数据同步成功。"
-          : "最近一次主数据同步不是成功状态。",
+          ? "The latest master data sync succeeded."
+          : "The latest master data sync did not succeed.",
       href: `${financeBase}/contacts`,
-      actionLabel: "去看基础资料",
     },
     {
-      title: "场景验收",
+      title: "Scenario acceptance",
       passed: scenarioAcceptancePassed,
       detail: scenarioAcceptancePassed
-        ? "场景 A / C / E 验收全部通过。"
-        : "场景 A / C / E 还有未通过项。",
-      href: `${financeBase}/delivery#delivery-report`,
-      actionLabel: "查看总交付报告",
+        ? "Sales, purchase and operations acceptance fully passed."
+        : "Some acceptance checks have not passed.",
+      href: `${financeBase}/scenarios/sales`,
     },
     {
-      title: "后端审计",
+      title: "Backend audit",
       passed: backendAuditPassed,
-      detail: backendAuditPassed ? "后端审计全部通过。" : "后端审计仍有未通过项。",
-      href: `${financeBase}/delivery#delivery-report`,
-      actionLabel: "查看后端审计",
+      detail: backendAuditPassed ? "The backend audit fully passed." : "The backend audit still has open items.",
+      href: `${financeBase}/blueprint`,
     },
     {
-      title: "Go-Live 配置",
+      title: "Go-live configuration",
       passed: goLiveReady,
-      detail: goLiveReady ? "go-live 配置检查全部通过。" : "go-live 配置检查仍有失败项。",
-      href: `${financeBase}/delivery#launch-day-checklist`,
-      actionLabel: "查看上线清单",
+      detail: goLiveReady ? "The go-live configuration check fully passed." : "The go-live configuration check still has failures.",
+      href: `${settingsBase}#finance-sql-settings`,
     },
     {
-      title: "Resend 真实发信",
+      title: "Live email delivery",
       passed: resendLiveOk,
-      detail: resendLiveOk ? "真实发信验证通过。" : "真实发信验证未通过。",
-      href: `${financeBase}/delivery#delivery-report`,
-      actionLabel: "查看发信报告",
+      detail: resendLiveOk ? "Live email delivery passed." : "Live email delivery has not passed.",
+      href: `${settingsBase}#finance-sql-settings`,
     },
     {
-      title: "报告时效",
+      title: "Report freshness",
       passed: reportFreshnessWarnings.length === 0,
       detail:
         reportFreshnessWarnings.length === 0
-          ? "关键报告都在最近 24 小时内生成。"
-          : "存在超过 24 小时未更新的关键报告。",
-      href: `${financeBase}/delivery#launch-day-checklist`,
-      actionLabel: "重新核对上线清单",
+          ? "All key reports were generated in the last 24 hours."
+          : "One or more key reports are older than 24 hours.",
+      href: `${financeBase}/blueprint`,
     },
   ];
 
-  const nextActions: Array<{
-    title: string;
-    detail: string;
-    href: string;
-    actionLabel: string;
-    tone: ActionTone;
-  }> = [];
+  // ----- Scenario readiness -----
+  const scenarios = [
+    {
+      title: "Sales — customer invoices",
+      ready: baseFoundationReady && backendAuditPassed && scenarioAcceptancePassed && resendLiveOk,
+      counts: `${salesPending} pending · ${salesSynced} synced`,
+      href: `${financeBase}/scenarios/sales`,
+    },
+    {
+      title: "Purchase — supplier invoices",
+      ready: baseFoundationReady && backendAuditPassed && scenarioAcceptancePassed,
+      counts: `${purchasePending} pending · ${purchaseSynced} synced`,
+      href: `${financeBase}/scenarios/purchase`,
+    },
+    {
+      title: "Operations — AI ops",
+      ready: backendAuditPassed && scenarioAcceptancePassed && goLiveReady && reportFreshnessWarnings.length === 0,
+      counts: `${highRiskOpen} high-risk · ${mailFailures} email fails · ${syncFailures} sync fails`,
+      href: `${financeBase}/scenarios/ai-ops`,
+    },
+  ];
+
+  // ----- Recommended next actions (live) -----
+  const nextActions: Array<{ title: string; detail: string; href: string; tone: ToneKey }> = [];
 
   if (!sqlConnection?.syncEnabled) {
     nextActions.push({
-      title: "先启用 SQL 连接",
-      detail: "当前工作区还没有启用 SQL 同步，先去设置页完成 SQL 连接。",
-      href: `${financeBase}/../settings#finance-sql-settings`,
-      actionLabel: "去配置 SQL",
-      tone: "warning",
+      title: "Enable the SQL connection",
+      detail: "This workspace has not enabled SQL sync yet. Configure the connection in settings first.",
+      href: `${settingsBase}#finance-sql-settings`,
+      tone: "warn",
     });
   } else if (!latestMasterSync || latestMasterSync.status !== "SUCCEEDED") {
     nextActions.push({
-      title: "先完成基础资料同步",
-      detail: "当前没有成功的主数据同步结果，先确认 customer / supplier / stock / tax / terms 已拉回中台。",
+      title: "Complete master data sync",
+      detail: "There is no successful master data sync yet. Confirm customers, suppliers, stock, tax and terms are loaded.",
       href: `${financeBase}/contacts`,
-      actionLabel: "查看基础资料",
-      tone: "warning",
+      tone: "warn",
     });
   }
-
   if (mailFailures > 0) {
     nextActions.push({
-      title: "优先处理客户确认邮件失败",
-      detail: `当前有 ${formatCount(mailFailures)} 票据卡在客户通知失败，优先修邮箱或邮件配置。`,
+      title: "Clear customer email failures",
+      detail: `${mailFailures} document(s) are stuck on failed customer notifications. Fix the email address or service first.`,
       href: `${financeBase}/reviews?view=customer&delivery=failed`,
-      actionLabel: "打开失败邮件队列",
       tone: "danger",
     });
   }
-
   if (syncFailures > 0) {
     nextActions.push({
-      title: "优先处理 SQL 同步失败",
-      detail: `当前有 ${formatCount(syncFailures)} 票据同步失败，优先看错误标签和回执。`,
+      title: "Resolve SQL sync failures",
+      detail: `${syncFailures} document(s) failed to sync. Review the error labels and retry.`,
       href: `${financeBase}/sync-jobs?status=failed`,
-      actionLabel: "打开失败同步记录",
       tone: "danger",
     });
   }
-
   if (highRiskOpen > 0) {
     nextActions.push({
-      title: "优先清理高风险待确认",
-      detail: `当前有 ${formatCount(highRiskOpen)} 高风险票据仍在等待客户或会计确认。`,
+      title: "Clear high-risk confirmations",
+      detail: `${highRiskOpen} high-risk document(s) are awaiting customer or accountant confirmation.`,
       href: `${financeBase}/reviews?view=open&risk=high`,
-      actionLabel: "打开高风险确认队列",
-      tone: "warning",
+      tone: "warn",
     });
   }
-
   if (salesPending + purchasePending > 0) {
     nextActions.push({
-      title: "继续推进待处理票据",
-      detail: `当前销售待处理 ${formatCount(salesPending)}，采购待处理 ${formatCount(purchasePending)}。`,
+      title: "Progress pending documents",
+      detail: `${salesPending} sales and ${purchasePending} purchase document(s) are pending confirmation.`,
       href: `${financeBase}/reviews?view=open`,
-      actionLabel: "打开确认队列",
-      tone: "normal",
+      tone: "info",
     });
   }
-
   if (!nextActions.length) {
     nextActions.push({
-      title: "当前运行态平稳",
-      detail: "没有明显的高优先级堵点，可以直接复核上线当天清单或开始下一轮业务演示。",
-      href: "#launch-day-checklist",
-      actionLabel: "查看上线清单",
-      tone: "normal",
+      title: "Operations are steady",
+      detail: "No high-priority bottlenecks detected. You can proceed with the launch review.",
+      href: `${financeBase}/reviews?view=open`,
+      tone: "ok",
     });
   }
 
-  const toneClassMap: Record<ActionTone, string> = {
-    danger: "border-rose-200 bg-rose-50 text-rose-900",
-    warning: "border-amber-200 bg-amber-50 text-amber-900",
-    normal: "border-sky-200 bg-sky-50 text-sky-900",
-  };
-
-  const reportFreshnessCards = [
+  // ----- Live runtime + report freshness -----
+  const runtime = [
     {
-      title: "总交付报告",
-      value: deliveryGeneratedAt,
-      detail: "最近一次汇总场景验收、后端审计、Resend 与 go-live 结果的时间。",
+      label: "SQL connection",
+      value: sqlConnection?.syncEnabled ? "Enabled" : "Disabled",
+      detail: `Latest: ${masterSyncStatusLabel(sqlConnection?.lastSyncStatus || null)}`,
     },
     {
-      title: "后端审计",
-      value: backendCheckedAt,
-      detail: "最近一次后端 completion audit 的时间。",
+      label: "Latest master data sync",
+      value: latestMasterSync ? masterSyncStatusLabel(latestMasterSync.status) : "Not run yet",
+      detail: latestMasterSync
+        ? `Customers ${latestMasterSync.customerCount} · Suppliers ${latestMasterSync.supplierCount} · Stock ${latestMasterSync.stockItemCount}`
+        : "No master data sync recorded yet.",
     },
     {
-      title: "上线配置检查",
-      value: goLiveCheckedAt,
-      detail: "最近一次 go-live 检查运行时间。",
+      label: "Standard document policy",
+      value: policy.normalRequiresAccountantConfirmation ? "Accountant confirmation" : "Auto-sync",
+      detail: normalPolicySummary(policy.normalRequiresAccountantConfirmation),
     },
     {
-      title: "Resend 真实发信",
-      value: resendCheckedAt,
-      detail: "最近一次真实邮件发信与 webhook 校验的时间。",
+      label: "High-risk document policy",
+      value: policy.highRiskRequiresConfirmation ? "Confirmation required" : "Auto-sync",
+      detail: highRiskPolicySummary({
+        highRiskRequiresConfirmation: policy.highRiskRequiresConfirmation,
+        highRiskConfirmationMode: policy.highRiskConfirmationMode,
+      }),
     },
   ];
 
-  const topStatusChips = [
-    {
-      label: "整体上线结论",
-      status: launchReady ? "READY" : "BLOCKED",
-      detail: launchReady ? "今天可以上线" : "今天暂时不要上线",
-      passed: launchReady,
-    },
-    {
-      label: "场景 A",
-      status: scenarioReadiness[0]?.ready ? "READY" : "NOT READY",
-      detail: `最近验收：${scenarioReadiness[0]?.verifiedAt || "未生成"}`,
-      passed: Boolean(scenarioReadiness[0]?.ready),
-    },
-    {
-      label: "场景 C",
-      status: scenarioReadiness[1]?.ready ? "READY" : "NOT READY",
-      detail: `最近验收：${scenarioReadiness[1]?.verifiedAt || "未生成"}`,
-      passed: Boolean(scenarioReadiness[1]?.ready),
-    },
-    {
-      label: "场景 E",
-      status: scenarioReadiness[2]?.ready ? "READY" : "NOT READY",
-      detail: `最近验收：${scenarioReadiness[2]?.verifiedAt || "未生成"}`,
-      passed: Boolean(scenarioReadiness[2]?.ready),
-    },
+  const reportFreshness = [
+    { label: "Delivery report", value: deliveryGeneratedAt },
+    { label: "Backend audit", value: backendCheckedAt },
+    { label: "Go-live check", value: goLiveCheckedAt },
+    { label: "Live email delivery", value: resendCheckedAt },
   ];
 
   return (
-    <div className="space-y-6">
-      <section className="rounded-[1.75rem] border border-slate-200 bg-white/90 p-6 shadow-sm shadow-slate-200/50">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <div className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">
-              Finance Delivery Center
-            </div>
-            <h1 className="mt-2 text-3xl font-semibold text-slate-950">
-              交付报告 / 操作手册 / 上线清单
-            </h1>
-            <p className="mt-3 max-w-4xl text-sm leading-7 text-slate-600">
-              这里把场景 A、场景 C、场景 E 的交付证据和上线指导集中到一个地方。你以后只需要从产品里打开这里，不必再去文件系统找 Markdown 或 JSON。
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Link
-              href={`${financeBase}#finance-process-overview`}
-              className="rounded-full border border-slate-200 bg-slate-50 px-4 py-2 text-sm font-medium text-slate-900 transition hover:border-slate-300 hover:bg-white"
-            >
-              返回首页
-            </Link>
-            <Link
-              href={`${financeBase}/blueprint`}
-              className="rounded-full border border-sky-200 bg-sky-50 px-4 py-2 text-sm font-medium text-sky-900 transition hover:bg-sky-100"
-            >
-              查看系统蓝图
-            </Link>
-            <Link
-              href={`${financeBase}/ai`}
-              className="rounded-full border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-medium text-emerald-800 transition hover:bg-emerald-100"
-            >
-              打开 AI 工作台
-            </Link>
-          </div>
-        </div>
-        <div className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-          {topStatusChips.map((chip) => (
-            <article
-              key={chip.label}
-              className={`rounded-[1rem] border px-4 py-3 ${
-                chip.passed
-                  ? "border-emerald-200 bg-emerald-50/80"
-                  : "border-rose-200 bg-rose-50/80"
-              }`}
-            >
-              <div className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
-                {chip.label}
-              </div>
-              <div className="mt-2 text-lg font-semibold text-slate-950">{chip.status}</div>
-              <div className="mt-1 text-sm leading-6 text-slate-700">{chip.detail}</div>
-            </article>
-          ))}
-        </div>
-        <div className="mt-5 grid gap-4 md:grid-cols-3">
-          <article className="rounded-[1.15rem] border border-slate-200 bg-slate-50/80 px-4 py-4">
-            <div className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
-              Backend Audit
-            </div>
-            <div className="mt-3 text-3xl font-semibold text-slate-950">
-              {auditPassed}/{auditTotal}
-            </div>
-            <div className="mt-2 text-sm text-slate-600">当前后端完成度 {auditPercent}%</div>
-          </article>
-          <article className="rounded-[1.15rem] border border-slate-200 bg-slate-50/80 px-4 py-4">
-            <div className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
-              Go-Live Readiness
-            </div>
-            <div className="mt-3 text-3xl font-semibold text-slate-950">
-              {goLivePassed}/{goLiveTotal}
-            </div>
-            <div className="mt-2 text-sm text-slate-600">当前上线配置检查结果</div>
-          </article>
-          <article className="rounded-[1.15rem] border border-slate-200 bg-slate-50/80 px-4 py-4">
-            <div className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
-              Daily Commands
-            </div>
-            <div className="mt-3 space-y-1 font-mono text-xs text-slate-600">
-              <div>check:finance:go-live</div>
-              <div>check:finance:delivery-report</div>
-              <div>check:finance:launch-day-checklist</div>
-            </div>
-          </article>
-        </div>
-      </section>
+    <div className="space-y-5">
+      {/* Action row */}
+      <div className="flex flex-wrap justify-end gap-2">
+        <Link
+          href={`${financeBase}#finance-process-overview`}
+          className="inline-flex h-9 items-center rounded-md border border-input bg-card px-3 text-[13px] font-medium text-foreground transition hover:bg-muted"
+        >
+          Back to launchpad
+        </Link>
+        <Link
+          href={`${financeBase}/blueprint`}
+          className="inline-flex h-9 items-center rounded-md border border-input bg-card px-3 text-[13px] font-medium text-foreground transition hover:bg-muted"
+        >
+          System blueprint
+        </Link>
+        <Link
+          href={`${financeBase}/ai`}
+          className="inline-flex h-9 items-center rounded-md bg-primary px-3 text-[13px] font-medium text-primary-foreground transition hover:bg-primary/90"
+        >
+          Open AI workbench
+        </Link>
+      </div>
 
-      <section
-        className={`rounded-[1.75rem] border p-6 shadow-sm ${
-          launchReady
-            ? "border-emerald-200 bg-emerald-50/80 shadow-emerald-100"
-            : "border-rose-200 bg-rose-50/80 shadow-rose-100"
-        }`}
-      >
-        <div className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">
-          Launch Verdict
+      {/* KPI row */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+        {kpis.map((kpi) => (
+          <div
+            key={kpi.label}
+            className="flex flex-col rounded-lg border border-border bg-card p-4 shadow-sm"
+          >
+            <div className="text-[12.5px] font-medium leading-snug text-muted-foreground">
+              {kpi.label}
+            </div>
+            <div className="mt-auto pt-2.5 text-[20px] font-semibold tabular-nums text-foreground">
+              {kpi.value}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Launch verdict */}
+      <section className="rounded-lg border border-border bg-card p-5 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-[12px] font-medium text-muted-foreground">Launch verdict</p>
+            <h2 className="mt-1 text-lg font-semibold text-foreground">
+              {launchReady ? "Cleared to go live" : "Not ready to go live"}
+            </h2>
+          </div>
+          <StatusPill tone={launchReady ? "ok" : "danger"}>
+            {launchReady ? "Ready" : "Blocked"}
+          </StatusPill>
         </div>
-        <h2 className="mt-2 text-2xl font-semibold text-slate-950">
-          {launchReady ? "今天可以上线" : "今天暂时不要上线"}
-        </h2>
-        <p className="mt-3 max-w-4xl text-sm leading-7 text-slate-700">
+        <p className="mt-2 max-w-3xl text-sm text-muted-foreground">
           {launchReady
-            ? "关键检查、场景验收、邮件链路和主数据同步都已满足上线条件。"
-            : "当前仍有关键阻塞项。请先清理下面这些问题，再回到上线当天清单复核。"}
+            ? "Key checks, scenario acceptance, the email path and master data sync all meet the go-live criteria."
+            : "There are open blockers. Clear the items below, then re-run the launch review."}
         </p>
         {criticalBlockers.length ? (
-          <div className="mt-5 grid gap-3 md:grid-cols-2">
+          <ul className="mt-4 grid gap-2 md:grid-cols-2">
             {criticalBlockers.map((item) => (
-              <div
+              <li
                 key={item}
-                className="rounded-[1rem] border border-current/10 bg-white/70 px-4 py-3 text-sm text-slate-800"
+                className="rounded-md border border-warn/40 bg-warn-soft px-3 py-2 text-sm text-warn"
               >
                 {item}
-              </div>
+              </li>
             ))}
-          </div>
+          </ul>
         ) : (
-          <div className="mt-5 rounded-[1rem] border border-emerald-200 bg-white/70 px-4 py-3 text-sm text-emerald-900">
-            没有检测到当前阻塞项。你可以直接打开上线当天一页清单，按顺序执行最后复核。
+          <div className="mt-4 rounded-md border border-ok/40 bg-ok-soft px-3 py-2 text-sm text-ok">
+            No blockers detected. You can proceed to the final launch review.
           </div>
         )}
       </section>
 
-      <section className="rounded-[1.75rem] border border-slate-200 bg-white/90 p-6 shadow-sm shadow-slate-200/50">
-        <div className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">
-          Scenario Readiness
-        </div>
-        <h2 className="mt-2 text-2xl font-semibold text-slate-950">场景 A / C / E 当前是否可演示 / 可上线</h2>
-        <p className="mt-3 text-sm leading-7 text-slate-600">
-          这组卡片把总级别结论拆回到每条核心场景，帮助你判断今天到底是哪条链路还不能放心使用。
-        </p>
-        <div className="mt-2 text-xs text-slate-500">
-          最近场景验收时间：{scenarioAcceptanceGeneratedAt}
-        </div>
-        <div className="mt-5 grid gap-4 xl:grid-cols-3">
-          {scenarioReadiness.map((scenario) => (
-            <article
-              key={scenario.title}
-              className={`rounded-[1.15rem] border px-4 py-4 ${
-                scenario.ready
-                  ? "border-emerald-200 bg-emerald-50/80"
-                  : "border-amber-200 bg-amber-50/80"
-              }`}
-            >
-              <div className="flex items-center justify-between gap-3">
-                <div className="text-sm font-semibold text-slate-950">{scenario.title}</div>
-                <div
-                  className={`rounded-full border px-3 py-1 text-xs font-medium ${
-                    scenario.ready
-                      ? "border-emerald-200 bg-white text-emerald-800"
-                      : "border-amber-200 bg-white text-amber-800"
-                  }`}
+      {/* Split: gates + scenarios | next actions + runtime + freshness */}
+      <div className="grid gap-5 xl:grid-cols-[1fr_360px]">
+        {/* LEFT */}
+        <div className="space-y-5">
+          {/* Launch gates */}
+          <section className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
+            <div className="border-b border-border px-5 py-3">
+              <h2 className="text-sm font-semibold text-foreground">Launch gates</h2>
+            </div>
+            <table className="w-full border-collapse text-sm">
+              <thead>
+                <tr className="bg-muted text-left text-[12px] uppercase tracking-[0.04em] text-muted-foreground">
+                  <th className="px-5 py-2.5 font-semibold">Gate</th>
+                  <th className="px-3 py-2.5 font-semibold">Status</th>
+                  <th className="px-5 py-2.5" />
+                </tr>
+              </thead>
+              <tbody>
+                {launchGates.map((gate) => (
+                  <tr key={gate.title} className="border-t border-border hover:bg-muted/50">
+                    <td className="px-5 py-3">
+                      <div className="font-medium text-foreground">{gate.title}</div>
+                      <div className="mt-0.5 text-[12.5px] text-muted-foreground">{gate.detail}</div>
+                    </td>
+                    <td className="px-3 py-3">
+                      <StatusPill tone={gate.passed ? "ok" : "danger"}>
+                        {gate.passed ? "Pass" : "Fail"}
+                      </StatusPill>
+                    </td>
+                    <td className="px-5 py-3 text-right">
+                      <Link
+                        href={gate.href}
+                        className="text-[13px] font-medium text-primary hover:underline"
+                      >
+                        Open
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+
+          {/* Scenario readiness */}
+          <section className="rounded-lg border border-border bg-card p-5 shadow-sm">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-sm font-semibold text-foreground">Scenario readiness</h2>
+              <span className="text-[12px] text-muted-foreground">
+                Last acceptance: {scenarioAcceptanceGeneratedAt}
+              </span>
+            </div>
+            <div className="mt-3 grid gap-3 sm:grid-cols-3">
+              {scenarios.map((scenario) => (
+                <Link
+                  key={scenario.title}
+                  href={scenario.href}
+                  className="flex flex-col gap-3 rounded-md border border-border bg-muted/40 p-4 transition hover:border-accent-border hover:bg-card"
                 >
-                  {scenario.ready ? "READY" : "NOT READY"}
-                </div>
-              </div>
-              <div className="mt-3 text-sm leading-6 text-slate-700">{scenario.detail}</div>
-              <div className="mt-2 text-xs text-slate-500">
-                最近验收时间：{scenario.verifiedAt || "未生成"}
-              </div>
-              {scenario.blockerReasons.length ? (
-                <div className="mt-3 space-y-2">
-                  {scenario.blockerReasons.map((reason) => (
-                    <div
-                      key={reason}
-                      className="rounded-[0.9rem] border border-current/10 bg-white/70 px-3 py-2 text-xs text-slate-700"
-                    >
-                      {reason}
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="text-[13px] font-semibold text-foreground">
+                      {scenario.title}
                     </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="mt-3 rounded-[0.9rem] border border-emerald-200 bg-white/70 px-3 py-2 text-xs text-emerald-900">
-                  当前这条场景没有检测到关键阻塞项。
-                </div>
-              )}
-              <Link
-                href={scenario.href}
-                className="mt-4 inline-flex rounded-full border border-current/20 bg-white/80 px-4 py-2 text-sm font-medium text-slate-900 transition hover:bg-white"
-              >
-                {scenario.actionLabel}
-              </Link>
-            </article>
-          ))}
+                    <StatusPill tone={scenario.ready ? "ok" : "warn"}>
+                      {scenario.ready ? "Ready" : "Not ready"}
+                    </StatusPill>
+                  </div>
+                  <div className="mt-auto text-[12px] tabular-nums text-muted-foreground">
+                    {scenario.counts}
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </section>
         </div>
-      </section>
 
-      <section className="rounded-[1.75rem] border border-slate-200 bg-white/90 p-6 shadow-sm shadow-slate-200/50">
-        <div className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">
-          Launch Gates
-        </div>
-        <h2 className="mt-2 text-2xl font-semibold text-slate-950">上线门禁状态条</h2>
-        <p className="mt-3 text-sm leading-7 text-slate-600">
-          下面这些 gate 全部为通过时，才表示今天的上线条件已经完整满足。
-        </p>
-        <div className="mt-5 grid gap-4 xl:grid-cols-3">
-          {launchGates.map((gate) => (
-            <article
-              key={gate.title}
-              className={`rounded-[1.15rem] border px-4 py-4 ${
-                gate.passed
-                  ? "border-emerald-200 bg-emerald-50/80"
-                  : "border-rose-200 bg-rose-50/80"
-              }`}
-            >
-              <div className="flex items-center justify-between gap-3">
-                <div className="text-sm font-semibold text-slate-950">{gate.title}</div>
-                <div
-                  className={`rounded-full border px-3 py-1 text-xs font-medium ${
-                    gate.passed
-                      ? "border-emerald-200 bg-white text-emerald-800"
-                      : "border-rose-200 bg-white text-rose-800"
-                  }`}
+        {/* RIGHT */}
+        <div className="space-y-5">
+          {/* Recommended next actions */}
+          <section className="rounded-lg border border-border bg-card p-5 shadow-sm">
+            <h2 className="text-sm font-semibold text-foreground">Recommended next actions</h2>
+            <div className="mt-3 space-y-2.5">
+              {nextActions.map((item) => (
+                <Link
+                  key={item.title}
+                  href={item.href}
+                  className="block rounded-md border border-border bg-muted/40 px-3 py-2.5 transition hover:border-accent-border hover:bg-card"
                 >
-                  {gate.passed ? "PASS" : "FAIL"}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-[13px] font-semibold text-foreground">{item.title}</div>
+                    <StatusPill tone={item.tone}>
+                      {item.tone === "danger" ? "Urgent" : item.tone === "warn" ? "Action" : "Info"}
+                    </StatusPill>
+                  </div>
+                  <div className="mt-1 text-[12.5px] leading-5 text-muted-foreground">
+                    {item.detail}
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </section>
+
+          {/* Live runtime */}
+          <section className="rounded-lg border border-border bg-card p-5 shadow-sm">
+            <h2 className="text-sm font-semibold text-foreground">Live runtime</h2>
+            <dl className="mt-3 space-y-3 text-sm">
+              {runtime.map((row) => (
+                <div key={row.label}>
+                  <div className="flex items-center justify-between gap-3">
+                    <dt className="text-muted-foreground">{row.label}</dt>
+                    <dd className="font-medium text-foreground">{row.value}</dd>
+                  </div>
+                  <div className="mt-0.5 text-[12px] leading-5 text-muted-foreground">
+                    {row.detail}
+                  </div>
                 </div>
-              </div>
-              <div className="mt-3 text-sm leading-6 text-slate-700">{gate.detail}</div>
-              <Link
-                href={gate.href}
-                className="mt-4 inline-flex rounded-full border border-current/20 bg-white/80 px-4 py-2 text-sm font-medium text-slate-900 transition hover:bg-white"
-              >
-                {gate.actionLabel}
-              </Link>
-            </article>
-          ))}
-        </div>
-      </section>
-
-      <section className="rounded-[1.75rem] border border-slate-200 bg-white/90 p-6 shadow-sm shadow-slate-200/50">
-        <div className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">
-          Recommended Next Actions
-        </div>
-        <h2 className="mt-2 text-2xl font-semibold text-slate-950">当前建议先做什么</h2>
-        <div className="mt-5 grid gap-4 xl:grid-cols-2">
-          {nextActions.map((item) => (
-            <article
-              key={item.title}
-              className={`rounded-[1.15rem] border px-4 py-4 ${toneClassMap[item.tone]}`}
-            >
-              <div className="text-sm font-semibold">{item.title}</div>
-              <div className="mt-2 text-sm leading-6 opacity-90">{item.detail}</div>
-              <Link
-                href={item.href}
-                className="mt-4 inline-flex rounded-full border border-current/20 bg-white/80 px-4 py-2 text-sm font-medium transition hover:bg-white"
-              >
-                {item.actionLabel}
-              </Link>
-            </article>
-          ))}
-        </div>
-      </section>
-
-      <section className="rounded-[1.75rem] border border-slate-200 bg-white/90 p-6 shadow-sm shadow-slate-200/50">
-        <div className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">
-          Report Freshness
-        </div>
-        <h2 className="mt-2 text-2xl font-semibold text-slate-950">这些报告最近什么时候生成</h2>
-        <div className="mt-5 grid gap-4 xl:grid-cols-4">
-          {reportFreshnessCards.map((card) => (
-            <article
-              key={card.title}
-              className="rounded-[1.15rem] border border-slate-200 bg-slate-50/80 px-4 py-4"
-            >
-              <div className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
-                {card.title}
-              </div>
-              <div className="mt-3 text-2xl font-semibold text-slate-950">{card.value}</div>
-              <div className="mt-2 text-sm leading-6 text-slate-600">{card.detail}</div>
-            </article>
-          ))}
-        </div>
-      </section>
-
-      <section className="rounded-[1.75rem] border border-slate-200 bg-white/90 p-6 shadow-sm shadow-slate-200/50">
-        <div className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">
-          Live Runtime Snapshot
-        </div>
-        <h2 className="mt-2 text-2xl font-semibold text-slate-950">当前运行态总览</h2>
-        <p className="mt-3 text-sm leading-7 text-slate-600">
-          这不是静态验收报告，而是当前工作区此刻的策略、主数据同步状态和 A / C / E 处理压力摘要。
-        </p>
-        <div className="mt-5 grid gap-4 xl:grid-cols-4">
-          {runtimeCards.map((card) => (
-            <article
-              key={card.title}
-              className="rounded-[1.15rem] border border-slate-200 bg-slate-50/80 px-4 py-4"
-            >
-              <div className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
-                {card.title}
-              </div>
-              <div className="mt-3 text-2xl font-semibold text-slate-950">{card.value}</div>
-              <div className="mt-2 text-sm leading-6 text-slate-600">{card.detail}</div>
-              <Link
-                href={card.href}
-                className="mt-4 inline-flex rounded-full border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-900 transition hover:border-slate-300"
-              >
-                {card.actionLabel}
-              </Link>
-            </article>
-          ))}
-        </div>
-      </section>
-
-      <section className="rounded-[1.75rem] border border-slate-200 bg-white/90 p-6 shadow-sm shadow-slate-200/50">
-        <div className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">
-          Live Scenario Status
-        </div>
-        <h2 className="mt-2 text-2xl font-semibold text-slate-950">场景 A / C / E 实时状态</h2>
-        <div className="mt-5 grid gap-4 xl:grid-cols-3">
-          {scenarioRuntimeCards.map((card) => (
-            <article
-              key={card.title}
-              className="rounded-[1.15rem] border border-slate-200 bg-slate-50/80 px-4 py-4"
-            >
-              <div className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
-                {card.title}
-              </div>
-              <div className="mt-3 text-lg font-semibold text-slate-950">{card.summary}</div>
-              <div className="mt-2 text-sm leading-6 text-slate-600">{card.detail}</div>
-              <Link
-                href={card.href}
-                className="mt-4 inline-flex rounded-full border border-sky-200 bg-sky-50 px-4 py-2 text-sm font-medium text-sky-900 transition hover:bg-sky-100"
-              >
-                {card.actionLabel}
-              </Link>
-            </article>
-          ))}
-        </div>
-      </section>
-
-      <section className="grid gap-4 xl:grid-cols-3">
-        {cards.map((card) => (
-          <article
-            key={card.title}
-            className="rounded-[1.5rem] border border-slate-200 bg-white/90 p-5 shadow-sm shadow-slate-200/50"
-          >
-            <div className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
-              Delivery Artifact
-            </div>
-            <h2 className="mt-2 text-2xl font-semibold text-slate-950">{card.title}</h2>
-            <p className="mt-3 text-sm leading-7 text-slate-600">{card.description}</p>
-            <div
-              className={`mt-4 inline-flex rounded-full border px-3 py-1 text-xs font-medium ${card.statusBadgeClass}`}
-            >
-              {card.status}
-            </div>
-            <div className="mt-4 rounded-[1rem] border border-slate-200 bg-slate-50/80 px-3 py-3 text-sm text-slate-700">
-              <div className="font-medium text-slate-950">生成命令</div>
-              <div className="mt-1 font-mono text-xs text-slate-600">{card.command}</div>
-            </div>
-            <div className="mt-3 rounded-[1rem] border border-slate-200 bg-slate-50/80 px-3 py-3 text-sm text-slate-700">
-              <div className="font-medium text-slate-950">文件路径</div>
-              <div className="mt-1 font-mono text-xs text-slate-600">{card.pathLabel}</div>
-            </div>
+              ))}
+            </dl>
             <Link
-              href={`#${card.anchor}`}
-              className="mt-4 inline-flex rounded-full border border-sky-200 bg-sky-50 px-4 py-2 text-sm font-medium text-sky-900 transition hover:bg-sky-100"
+              href={`${settingsBase}#finance-policy-settings`}
+              className="mt-3 inline-flex text-[13px] font-medium text-primary hover:underline"
             >
-              在本页查看
+              Adjust policy
             </Link>
-          </article>
-        ))}
-      </section>
+          </section>
 
-      <section
-        id="delivery-report"
-        className="rounded-[1.75rem] border border-slate-200 bg-white/90 p-6 shadow-sm shadow-slate-200/50"
-      >
-        <div className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">
-          Delivery Report
+          {/* Report freshness + audit summary */}
+          <section className="rounded-lg border border-border bg-card p-5 shadow-sm">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-sm font-semibold text-foreground">Report freshness</h2>
+              <StatusPill tone={reportAvailable ? "ok" : "warn"}>
+                {reportAvailable ? "Available" : "Not generated"}
+              </StatusPill>
+            </div>
+            <dl className="mt-3 space-y-2 text-sm">
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-muted-foreground">Backend audit</dt>
+                <dd className="font-medium tabular-nums text-foreground">
+                  {auditPassed}/{auditTotal} passed
+                </dd>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <dt className="text-muted-foreground">Go-live checks</dt>
+                <dd className="font-medium tabular-nums text-foreground">
+                  {goLivePassed}/{goLiveTotal} passed
+                </dd>
+              </div>
+              {reportFreshness.map((row) => (
+                <div key={row.label} className="flex items-center justify-between gap-3">
+                  <dt className="text-muted-foreground">{row.label}</dt>
+                  <dd className="font-medium tabular-nums text-foreground">{row.value}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
         </div>
-        <h2 className="mt-2 text-2xl font-semibold text-slate-950">总交付报告</h2>
-        <p className="mt-3 text-sm leading-7 text-slate-600">
-          汇总场景验收、后端审计、Resend 真实发信和上线配置检查的总结果。
-        </p>
-        {deliveryMarkdown ? (
-          <pre className="mt-5 overflow-x-auto rounded-[1.15rem] border border-slate-200 bg-slate-50/80 p-4 text-xs leading-6 text-slate-700 whitespace-pre-wrap">
-            {deliveryMarkdown}
-          </pre>
-        ) : (
-          <div className="mt-5 rounded-[1.15rem] border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-            当前还没有生成总交付报告。请先运行 <code>npm run check:finance:delivery-report</code>。
-          </div>
-        )}
-      </section>
-
-      <section
-        id="operator-runbook"
-        className="rounded-[1.75rem] border border-slate-200 bg-white/90 p-6 shadow-sm shadow-slate-200/50"
-      >
-        <div className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">
-          Operator Runbook
-        </div>
-        <h2 className="mt-2 text-2xl font-semibold text-slate-950">操作手册</h2>
-        <p className="mt-3 text-sm leading-7 text-slate-600">
-          面向非技术用户，按场景 A、C、E 和每日复检动作组织的完整执行手册。
-        </p>
-        {runbookMarkdown ? (
-          <pre className="mt-5 overflow-x-auto rounded-[1.15rem] border border-slate-200 bg-slate-50/80 p-4 text-xs leading-6 text-slate-700 whitespace-pre-wrap">
-            {runbookMarkdown}
-          </pre>
-        ) : (
-          <div className="mt-5 rounded-[1.15rem] border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-            当前还没有生成操作手册。请先运行 <code>npm run check:finance:operator-runbook</code>。
-          </div>
-        )}
-      </section>
-
-      <section
-        id="launch-day-checklist"
-        className="rounded-[1.75rem] border border-slate-200 bg-white/90 p-6 shadow-sm shadow-slate-200/50"
-      >
-        <div className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">
-          Launch Day Checklist
-        </div>
-        <h2 className="mt-2 text-2xl font-semibold text-slate-950">上线当天一页清单</h2>
-        <p className="mt-3 text-sm leading-7 text-slate-600">
-          只保留上线当天需要执行的动作、通过标准和失败排查入口，适合临门一脚时快速核对。
-        </p>
-        {checklistMarkdown ? (
-          <pre className="mt-5 overflow-x-auto rounded-[1.15rem] border border-slate-200 bg-slate-50/80 p-4 text-xs leading-6 text-slate-700 whitespace-pre-wrap">
-            {checklistMarkdown}
-          </pre>
-        ) : (
-          <div className="mt-5 rounded-[1.15rem] border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
-            当前还没有生成上线当天清单。请先运行 <code>npm run check:finance:launch-day-checklist</code>。
-          </div>
-        )}
-      </section>
+      </div>
     </div>
   );
 }

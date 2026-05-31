@@ -2,9 +2,9 @@ import Link from "next/link";
 import type { Metadata } from "next";
 
 import { SignOutButton } from "@/components/auth/sign-out-button";
-import { ReviewQueueCard } from "@/components/review/review-queue-card";
+import { ReviewQueueList } from "@/components/review/review-queue-list";
 import { requireInternalReviewAccess } from "@/lib/internal-review-access";
-import { getReviewQueuePageData, type ReviewQueueItemRecord } from "@/lib/review-queue";
+import { getReviewQueuePageData } from "@/lib/review-queue";
 
 export const metadata: Metadata = {
   title: "Review queue",
@@ -147,16 +147,8 @@ export default async function InternalReviewQueuePage({
         </section>
 
         {/* Items */}
-        <section className="space-y-5">
-          {data.items.length ? (
-            data.items.map((item: ReviewQueueItemRecord) => (
-              <ReviewQueueCard key={item.id} item={item} />
-            ))
-          ) : (
-            <div className="rounded-lg border border-dashed border-border bg-card px-6 py-16 text-center text-sm text-muted-foreground">
-              No review items matched the current filters.
-            </div>
-          )}
+        <section>
+          <ReviewQueueList items={data.items} />
         </section>
       </div>
     </main>

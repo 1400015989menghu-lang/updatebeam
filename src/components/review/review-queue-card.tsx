@@ -72,6 +72,7 @@ const labelClass =
 export function ReviewQueueCard({ item }: { item: ReviewQueueItemRecord }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
+  const [expanded, setExpanded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [title, setTitle] = useState(item.details.reviewState.publishedUpdate?.title || "");
@@ -157,9 +158,18 @@ export function ReviewQueueCard({ item }: { item: ReviewQueueItemRecord }) {
               {item.details.digestEnabled ? "Enabled" : "Off"}
             </dd>
           </div>
+          <button
+            type="button"
+            onClick={() => setExpanded((value) => !value)}
+            className="mt-2 inline-flex h-8 items-center rounded-md border border-input bg-card px-3 text-[13px] font-medium text-foreground transition hover:bg-muted"
+            aria-expanded={expanded}
+          >
+            {expanded ? "Close" : "Open & review"}
+          </button>
         </dl>
       </div>
 
+      {expanded ? (
       <div className="mt-5 grid gap-4 lg:grid-cols-[0.95fr_1.05fr]">
         {/* Guidance */}
         <div className="space-y-4 rounded-md border border-border bg-muted/40 p-4">
@@ -273,6 +283,7 @@ export function ReviewQueueCard({ item }: { item: ReviewQueueItemRecord }) {
           </div>
         </div>
       </div>
+      ) : null}
     </article>
   );
 }
