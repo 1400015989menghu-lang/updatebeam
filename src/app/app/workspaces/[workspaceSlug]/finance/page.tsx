@@ -85,25 +85,6 @@ export default async function FinanceLaunchpadPage({
   const syncedCount = countByStatus("SYNCED");
   const syncFailures = countByStatus("SYNC_FAILED");
 
-  const salesDocuments = allDocuments.filter(
-    (item) => item.documentType !== "PURCHASE_INVOICE",
-  );
-  const purchaseDocuments = allDocuments.filter(
-    (item) => item.documentType === "PURCHASE_INVOICE",
-  );
-  const confirmationStatuses = [
-    "REQUIRES_BUSINESS_CONFIRMATION",
-    "PENDING_INTERNAL_REVIEW",
-    "PENDING_CUSTOMER_CONFIRMATION",
-    "APPROVED",
-  ];
-  const salesPending = salesDocuments.filter((item) =>
-    confirmationStatuses.includes(item.status),
-  ).length;
-  const purchasePending = purchaseDocuments.filter((item) =>
-    confirmationStatuses.includes(item.status),
-  ).length;
-
   const contactsCount = workspace?.financeContacts.length || 0;
   const stockItemsCount = workspace?.financeStockItems.length || 0;
   const taxCodesCount = workspace?.financeTaxCodes.length || 0;
@@ -112,7 +93,6 @@ export default async function FinanceLaunchpadPage({
   const masterSyncStatus = syncEnabled
     ? lastSyncStatusLabel(workspace?.financeSqlConnection?.lastSyncStatus)
     : "Off";
-  const aiSessions = workspace?.financeAiChatSessions.length || 0;
 
   const normalRule = policy?.normalRequiresAccountantConfirmation
     ? "Accountant confirmation required"
@@ -193,27 +173,6 @@ export default async function FinanceLaunchpadPage({
     danger: "bg-danger-soft text-danger",
   };
 
-  const scenarios = [
-    {
-      title: "Sales → customer invoice",
-      detail: `${salesDocuments.length} total · ${salesPending} pending`,
-      action: "View playbook",
-      href: `${financeBase}/scenarios/sales`,
-    },
-    {
-      title: "Purchase → supplier invoice",
-      detail: `${purchaseDocuments.length} total · ${purchasePending} pending`,
-      action: "View playbook",
-      href: `${financeBase}/scenarios/purchase`,
-    },
-    {
-      title: "AI finance Q&A",
-      detail: `${aiSessions} session${aiSessions === 1 ? "" : "s"}`,
-      action: "Open",
-      href: `${financeBase}/ai`,
-    },
-  ];
-
   const masterData = [
     { label: "Contacts", value: contactsCount },
     { label: "Stock items", value: stockItemsCount },
@@ -225,18 +184,6 @@ export default async function FinanceLaunchpadPage({
     <div className="space-y-5">
       {/* Action row */}
       <div className="flex flex-wrap justify-end gap-2">
-        <Link
-          href={`${financeBase}/blueprint`}
-          className="inline-flex h-9 items-center rounded-md border border-input bg-card px-3 text-[13px] font-medium text-foreground transition hover:bg-muted"
-        >
-          System blueprint
-        </Link>
-        <Link
-          href={`${financeBase}/delivery`}
-          className="inline-flex h-9 items-center rounded-md border border-input bg-card px-3 text-[13px] font-medium text-foreground transition hover:bg-muted"
-        >
-          Delivery centre
-        </Link>
         <Link
           href={`${financeBase}/ai`}
           className="inline-flex h-9 items-center rounded-md bg-primary px-3 text-[13px] font-medium text-primary-foreground transition hover:bg-primary/90"
@@ -325,34 +272,6 @@ export default async function FinanceLaunchpadPage({
                 ))}
               </tbody>
             </table>
-          </section>
-
-          <section className="rounded-lg border border-border bg-card p-5 shadow-sm">
-            <h2 className="text-sm font-semibold text-foreground">Scenarios</h2>
-            <p className="mt-1 text-[12.5px] text-muted-foreground">
-              Guided playbooks mapping each document type to its SQL accounting object.
-            </p>
-            <div className="mt-3 grid gap-3 sm:grid-cols-3">
-              {scenarios.map((scenario) => (
-                <Link
-                  key={scenario.title}
-                  href={scenario.href}
-                  className="flex flex-col justify-between gap-3 rounded-md border border-border bg-muted/40 p-4 transition hover:border-accent-border hover:bg-card"
-                >
-                  <div>
-                    <div className="text-[13px] font-semibold text-foreground">
-                      {scenario.title}
-                    </div>
-                    <div className="mt-1 text-[12px] tabular-nums text-muted-foreground">
-                      {scenario.detail}
-                    </div>
-                  </div>
-                  <div className="text-[12px] font-semibold text-primary">
-                    {scenario.action}
-                  </div>
-                </Link>
-              ))}
-            </div>
           </section>
         </div>
 

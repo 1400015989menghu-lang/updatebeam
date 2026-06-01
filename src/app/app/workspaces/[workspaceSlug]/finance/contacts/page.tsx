@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { MasterSyncButton } from "@/components/finance/master-sync-button";
+import { PaginatedTable } from "@/components/ui/pagination";
 import { prisma } from "@/lib/prisma";
 
 type BadgeTone = "soft" | "info" | "warn" | "ok" | "danger" | "accent";
@@ -254,92 +255,76 @@ export default async function FinanceContactsPage({
                 ? "All counterparties"
                 : "Customers"}
           </h2>
-          <span className="text-[12.5px] tabular-nums text-muted-foreground">
-            {contacts.length} record{contacts.length === 1 ? "" : "s"}
-          </span>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-sm">
-            <thead>
-              <tr className="bg-muted text-left text-[12px] uppercase tracking-[0.04em] text-muted-foreground">
-                <th className="px-4 py-3 font-semibold">Code</th>
-                <th className="px-4 py-3 font-semibold">Name</th>
-                <th className="px-4 py-3 font-semibold">Role</th>
-                <th className="px-4 py-3 font-semibold">Email</th>
-                <th className="px-4 py-3 font-semibold">Tax no</th>
-                <th className="px-4 py-3 font-semibold">Currency</th>
-                <th className="px-4 py-3 font-semibold">Sync status</th>
-                <th className="px-4 py-3 font-semibold">Last synced</th>
-                <th className="px-4 py-3" />
-              </tr>
-            </thead>
-            <tbody>
-              {contacts.length ? (
-                contacts.map((row) => {
-                  const meta = syncStatusMeta(row.syncStatus);
-                  const dualRole =
-                    row.roleGroupKey && dualRoleKeys.has(row.roleGroupKey);
-                  return (
-                    <tr
-                      key={row.id}
-                      className="border-t border-border hover:bg-muted/50"
-                    >
-                      <td className="px-4 py-3 font-medium tabular-nums text-foreground">
-                        {row.code}
-                      </td>
-                      <td className="px-4 py-3 text-foreground">
-                        <div className="font-medium">{row.name}</div>
-                        {dualRole ? (
-                          <div className="mt-0.5 text-[12px] text-muted-foreground">
-                            Also exists in the opposite role
-                          </div>
-                        ) : null}
-                      </td>
-                      <td className="px-4 py-3">
-                        <StatusPill tone="info" dot={false}>
-                          {ROLE_LABEL[row.contactType] || row.contactType}
-                        </StatusPill>
-                      </td>
-                      <td className="max-w-[200px] truncate px-4 py-3 text-muted-foreground">
-                        {row.email || "—"}
-                      </td>
-                      <td className="px-4 py-3 tabular-nums text-foreground">
-                        {row.taxNo || "—"}
-                      </td>
-                      <td className="px-4 py-3 text-foreground">
-                        {row.currencyCode || "—"}
-                      </td>
-                      <td className="px-4 py-3">
-                        <StatusPill tone={meta.tone}>{meta.label}</StatusPill>
-                      </td>
-                      <td className="px-4 py-3 tabular-nums text-muted-foreground">
-                        {formatDateTime(row.lastSyncedAt)}
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <Link
-                          href={`/app/workspaces/${encodeURIComponent(workspaceSlug)}/finance/contacts/${encodeURIComponent(row.id)}${returnTo ? `?${new URLSearchParams({ returnTo, returnLabel }).toString()}` : ""}`}
-                          className="text-[13px] font-medium text-primary hover:underline"
-                        >
-                          View
-                        </Link>
-                      </td>
-                    </tr>
-                  );
-                })
-              ) : (
-                <tr>
-                  <td
-                    colSpan={9}
-                    className="px-4 py-14 text-center text-sm text-muted-foreground"
+        <PaginatedTable
+          colSpan={9}
+          initialPageSize={20}
+          emptyState="No SQL master data has been cached for this filter yet. Run “Sync from SQL” to pull records from the accounting system."
+          head={
+            <tr className="bg-muted text-left text-[12px] uppercase tracking-[0.04em] text-muted-foreground">
+              <th className="px-4 py-3 font-semibold">Code</th>
+              <th className="px-4 py-3 font-semibold">Name</th>
+              <th className="px-4 py-3 font-semibold">Role</th>
+              <th className="px-4 py-3 font-semibold">Email</th>
+              <th className="px-4 py-3 font-semibold">Tax no</th>
+              <th className="px-4 py-3 font-semibold">Currency</th>
+              <th className="px-4 py-3 font-semibold">Sync status</th>
+              <th className="px-4 py-3 font-semibold">Last synced</th>
+              <th className="px-4 py-3" />
+            </tr>
+          }
+          rows={contacts.map((row) => {
+            const meta = syncStatusMeta(row.syncStatus);
+            const dualRole =
+              row.roleGroupKey && dualRoleKeys.has(row.roleGroupKey);
+            return (
+              <tr
+                key={row.id}
+                className="border-t border-border hover:bg-muted/50"
+              >
+                <td className="px-4 py-3 font-medium tabular-nums text-foreground">
+                  {row.code}
+                </td>
+                <td className="px-4 py-3 text-foreground">
+                  <div className="font-medium">{row.name}</div>
+                  {dualRole ? (
+                    <div className="mt-0.5 text-[12px] text-muted-foreground">
+                      Also exists in the opposite role
+                    </div>
+                  ) : null}
+                </td>
+                <td className="px-4 py-3">
+                  <StatusPill tone="info" dot={false}>
+                    {ROLE_LABEL[row.contactType] || row.contactType}
+                  </StatusPill>
+                </td>
+                <td className="max-w-[200px] truncate px-4 py-3 text-muted-foreground">
+                  {row.email || "—"}
+                </td>
+                <td className="px-4 py-3 tabular-nums text-foreground">
+                  {row.taxNo || "—"}
+                </td>
+                <td className="px-4 py-3 text-foreground">
+                  {row.currencyCode || "—"}
+                </td>
+                <td className="px-4 py-3">
+                  <StatusPill tone={meta.tone}>{meta.label}</StatusPill>
+                </td>
+                <td className="px-4 py-3 tabular-nums text-muted-foreground">
+                  {formatDateTime(row.lastSyncedAt)}
+                </td>
+                <td className="px-4 py-3 text-right">
+                  <Link
+                    href={`/app/workspaces/${encodeURIComponent(workspaceSlug)}/finance/contacts/${encodeURIComponent(row.id)}${returnTo ? `?${new URLSearchParams({ returnTo, returnLabel }).toString()}` : ""}`}
+                    className="text-[13px] font-medium text-primary hover:underline"
                   >
-                    No SQL master data has been cached for this filter yet. Run
-                    “Sync from SQL” to pull records from the accounting system.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+                    View
+                  </Link>
+                </td>
+              </tr>
+            );
+          })}
+        />
       </section>
     </div>
   );

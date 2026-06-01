@@ -6,6 +6,7 @@ import type {
 import Link from "next/link";
 
 import { DocumentUploadForm } from "@/components/finance/document-upload-form";
+import { PaginatedTable } from "@/components/ui/pagination";
 import { prisma } from "@/lib/prisma";
 import { requireWorkspaceAccess } from "@/lib/workspaces";
 
@@ -327,102 +328,82 @@ export default async function FinanceDocumentsPage({
       <section className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
         <div className="flex items-center justify-between border-b border-border px-5 py-3">
           <h2 className="text-sm font-semibold text-foreground">Documents</h2>
-          <span className="text-[12.5px] tabular-nums text-muted-foreground">
-            Showing {documents.length} of {allDocuments.length}
-          </span>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-sm">
-            <thead>
-              <tr className="bg-muted text-left text-[12px] uppercase tracking-[0.04em] text-muted-foreground">
-                <th className="px-4 py-3 font-semibold">Doc no</th>
-                <th className="px-4 py-3 font-semibold">File name</th>
-                <th className="px-4 py-3 font-semibold">Type</th>
-                <th className="px-4 py-3 font-semibold">Party</th>
-                <th className="px-4 py-3 font-semibold">SQL object</th>
-                <th className="px-4 py-3 text-right font-semibold">Total</th>
-                <th className="px-4 py-3 text-right font-semibold">
-                  Confidence
-                </th>
-                <th className="px-4 py-3 font-semibold">Status</th>
-                <th className="px-4 py-3 font-semibold">Updated</th>
-                <th className="px-4 py-3" />
-              </tr>
-            </thead>
-            <tbody>
-              {documents.length ? (
-                documents.map((document) => {
-                  const meta = statusMeta(document.status);
-                  return (
-                    <tr
-                      key={document.id}
-                      className="border-t border-border hover:bg-muted/50"
-                    >
-                      <td className="px-4 py-3 font-medium tabular-nums text-foreground">
-                        {document.header?.docNo || "—"}
-                      </td>
-                      <td className="max-w-[220px] truncate px-4 py-3 text-muted-foreground">
-                        {document.sourceFileName}
-                      </td>
-                      <td className="px-4 py-3 text-foreground">
-                        {DOCUMENT_TYPE_LABEL[document.documentType] ||
-                          humanize(document.documentType)}
-                      </td>
-                      <td className="px-4 py-3 text-foreground">
-                        {document.header?.partyContact
-                          ? `${document.header.partyContact.code} — ${document.header.partyContact.name}`
-                          : "—"}
-                      </td>
-                      <td className="px-4 py-3 text-foreground">
-                        {sqlObjectLabel(document.header?.resolvedSqlObjectType)}
-                      </td>
-                      <td className="px-4 py-3 text-right tabular-nums text-foreground">
-                        {formatTotal(
-                          document.header?.totalAmount,
-                          document.header?.currencyCode,
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-right tabular-nums text-foreground">
-                        {confidenceLabel(
-                          document.extractions[0]?.confidenceScore,
-                        )}
-                      </td>
-                      <td className="px-4 py-3">
-                        <span
-                          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${BADGE_TONE_CLASS[meta.tone]}`}
-                        >
-                          <span className="h-1.5 w-1.5 rounded-full bg-current" />
-                          {meta.label}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 tabular-nums text-muted-foreground">
-                        {formatDateTime(document.updatedAt)}
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <Link
-                          href={`/app/workspaces/${encodeURIComponent(workspaceSlug)}/finance/documents/${encodeURIComponent(document.id)}`}
-                          className="text-[13px] font-medium text-primary hover:underline"
-                        >
-                          Open
-                        </Link>
-                      </td>
-                    </tr>
-                  );
-                })
-              ) : (
-                <tr>
-                  <td
-                    colSpan={10}
-                    className="px-4 py-14 text-center text-sm text-muted-foreground"
+        <PaginatedTable
+          colSpan={10}
+          initialPageSize={20}
+          emptyState="No sales or purchase documents match this filter yet. Upload a document above to get started."
+          head={
+            <tr className="bg-muted text-left text-[12px] uppercase tracking-[0.04em] text-muted-foreground">
+              <th className="px-4 py-3 font-semibold">Doc no</th>
+              <th className="px-4 py-3 font-semibold">File name</th>
+              <th className="px-4 py-3 font-semibold">Type</th>
+              <th className="px-4 py-3 font-semibold">Party</th>
+              <th className="px-4 py-3 font-semibold">SQL object</th>
+              <th className="px-4 py-3 text-right font-semibold">Total</th>
+              <th className="px-4 py-3 text-right font-semibold">Confidence</th>
+              <th className="px-4 py-3 font-semibold">Status</th>
+              <th className="px-4 py-3 font-semibold">Updated</th>
+              <th className="px-4 py-3" />
+            </tr>
+          }
+          rows={documents.map((document) => {
+            const meta = statusMeta(document.status);
+            return (
+              <tr
+                key={document.id}
+                className="border-t border-border hover:bg-muted/50"
+              >
+                <td className="px-4 py-3 font-medium tabular-nums text-foreground">
+                  {document.header?.docNo || "—"}
+                </td>
+                <td className="max-w-[220px] truncate px-4 py-3 text-muted-foreground">
+                  {document.sourceFileName}
+                </td>
+                <td className="px-4 py-3 text-foreground">
+                  {DOCUMENT_TYPE_LABEL[document.documentType] ||
+                    humanize(document.documentType)}
+                </td>
+                <td className="px-4 py-3 text-foreground">
+                  {document.header?.partyContact
+                    ? `${document.header.partyContact.code} — ${document.header.partyContact.name}`
+                    : "—"}
+                </td>
+                <td className="px-4 py-3 text-foreground">
+                  {sqlObjectLabel(document.header?.resolvedSqlObjectType)}
+                </td>
+                <td className="px-4 py-3 text-right tabular-nums text-foreground">
+                  {formatTotal(
+                    document.header?.totalAmount,
+                    document.header?.currencyCode,
+                  )}
+                </td>
+                <td className="px-4 py-3 text-right tabular-nums text-foreground">
+                  {confidenceLabel(document.extractions[0]?.confidenceScore)}
+                </td>
+                <td className="px-4 py-3">
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${BADGE_TONE_CLASS[meta.tone]}`}
                   >
-                    No sales or purchase documents match this filter yet. Upload
-                    a document above to get started.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+                    <span className="h-1.5 w-1.5 rounded-full bg-current" />
+                    {meta.label}
+                  </span>
+                </td>
+                <td className="px-4 py-3 tabular-nums text-muted-foreground">
+                  {formatDateTime(document.updatedAt)}
+                </td>
+                <td className="px-4 py-3 text-right">
+                  <Link
+                    href={`/app/workspaces/${encodeURIComponent(workspaceSlug)}/finance/documents/${encodeURIComponent(document.id)}`}
+                    className="text-[13px] font-medium text-primary hover:underline"
+                  >
+                    Open
+                  </Link>
+                </td>
+              </tr>
+            );
+          })}
+        />
       </section>
     </div>
   );

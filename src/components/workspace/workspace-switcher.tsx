@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
 import { Button } from "@/components/ui/button";
+import { PaginatedTable } from "@/components/ui/pagination";
 import { cn } from "@/lib/utils";
 import type { WorkspaceMembershipSummary } from "@/lib/workspaces";
 
@@ -140,8 +141,11 @@ export function WorkspaceSwitcher({
       </div>
 
       <div className="mt-5 overflow-hidden rounded-lg border border-border">
-        <table className="w-full border-collapse text-sm">
-          <thead>
+        <PaginatedTable
+          colSpan={6}
+          initialPageSize={20}
+          emptyState={<>No workspaces yet.</>}
+          head={
             <tr className="bg-muted text-left text-[12px] uppercase tracking-[0.04em] text-muted-foreground">
               <th className="px-4 py-2.5 font-semibold">Workspace</th>
               <th className="px-4 py-2.5 font-semibold">Type</th>
@@ -150,77 +154,75 @@ export function WorkspaceSwitcher({
               <th className="px-4 py-2.5 font-semibold">Status</th>
               <th className="px-4 py-2.5" />
             </tr>
-          </thead>
-          <tbody>
-            {memberships.map((membership) => {
-              const isCurrent =
-                membership.workspaceSlug === currentWorkspaceSlug;
+          }
+          rows={memberships.map((membership) => {
+            const isCurrent =
+              membership.workspaceSlug === currentWorkspaceSlug;
 
-              return (
-                <tr
-                  key={membership.membershipId}
-                  className="border-t border-border hover:bg-muted/60"
-                >
-                  <td className="px-4 py-3">
-                    <div className="font-semibold text-foreground">
-                      {membership.workspaceName}
-                    </div>
-                    <div className="text-xs text-muted-foreground">
-                      /{membership.workspaceSlug}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3 text-muted-foreground">
-                    {roleLabel(membership.workspaceType)}
-                  </td>
-                  <td className="px-4 py-3 text-muted-foreground">
-                    {roleLabel(membership.workspaceRole)}
-                  </td>
-                  <td className="px-4 py-3 tabular-nums text-muted-foreground">
-                    {membership.memberCount}
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex flex-wrap gap-1.5">
-                      {isCurrent ? (
-                        <span className="rounded-full bg-accent px-2.5 py-0.5 text-[11px] font-semibold text-accent-foreground">
-                          Current
-                        </span>
-                      ) : null}
-                      {membership.isDefault ? (
-                        <span className="rounded-full bg-info-soft px-2.5 py-0.5 text-[11px] font-semibold text-info">
-                          Default
-                        </span>
-                      ) : null}
-                      {membership.pendingInviteCount > 0 ? (
-                        <span className="rounded-full bg-warn-soft px-2.5 py-0.5 text-[11px] font-semibold text-warn">
-                          {membership.pendingInviteCount} pending
-                        </span>
-                      ) : null}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex justify-end gap-2">
-                      <Link
-                        href={`/app/workspaces/${encodeURIComponent(membership.workspaceSlug)}`}
-                        className="inline-flex h-8 items-center rounded-md border border-input bg-card px-3 text-[13px] font-medium text-foreground transition hover:bg-muted"
-                      >
-                        Open
-                      </Link>
-                      <Button
-                        type="button"
-                        variant={membership.isDefault ? "outline" : "default"}
-                        size="sm"
-                        onClick={() => switchWorkspace(membership.workspaceSlug)}
-                        disabled={isPending || membership.isDefault}
-                      >
-                        {membership.isDefault ? "Default" : "Make default"}
-                      </Button>
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+            return (
+              <tr
+                key={membership.membershipId}
+                className="border-t border-border hover:bg-muted/60"
+              >
+                <td className="px-4 py-3">
+                  <div className="font-semibold text-foreground">
+                    {membership.workspaceName}
+                  </div>
+                  <div className="text-xs text-muted-foreground">
+                    /{membership.workspaceSlug}
+                  </div>
+                </td>
+                <td className="px-4 py-3 text-muted-foreground">
+                  {roleLabel(membership.workspaceType)}
+                </td>
+                <td className="px-4 py-3 text-muted-foreground">
+                  {roleLabel(membership.workspaceRole)}
+                </td>
+                <td className="px-4 py-3 tabular-nums text-muted-foreground">
+                  {membership.memberCount}
+                </td>
+                <td className="px-4 py-3">
+                  <div className="flex flex-wrap gap-1.5">
+                    {isCurrent ? (
+                      <span className="rounded-full bg-accent px-2.5 py-0.5 text-[11px] font-semibold text-accent-foreground">
+                        Current
+                      </span>
+                    ) : null}
+                    {membership.isDefault ? (
+                      <span className="rounded-full bg-info-soft px-2.5 py-0.5 text-[11px] font-semibold text-info">
+                        Default
+                      </span>
+                    ) : null}
+                    {membership.pendingInviteCount > 0 ? (
+                      <span className="rounded-full bg-warn-soft px-2.5 py-0.5 text-[11px] font-semibold text-warn">
+                        {membership.pendingInviteCount} pending
+                      </span>
+                    ) : null}
+                  </div>
+                </td>
+                <td className="px-4 py-3">
+                  <div className="flex justify-end gap-2">
+                    <Link
+                      href={`/app/workspaces/${encodeURIComponent(membership.workspaceSlug)}`}
+                      className="inline-flex h-8 items-center rounded-md border border-input bg-card px-3 text-[13px] font-medium text-foreground transition hover:bg-muted"
+                    >
+                      Open
+                    </Link>
+                    <Button
+                      type="button"
+                      variant={membership.isDefault ? "outline" : "default"}
+                      size="sm"
+                      onClick={() => switchWorkspace(membership.workspaceSlug)}
+                      disabled={isPending || membership.isDefault}
+                    >
+                      {membership.isDefault ? "Default" : "Make default"}
+                    </Button>
+                  </div>
+                </td>
+              </tr>
+            );
+          })}
+        />
       </div>
 
       {error ? (

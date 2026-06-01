@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 
+import { PaginatedList } from "@/components/ui/pagination";
 import { FeedbackActionCard } from "@/components/workspace/feedback-action-card";
 import { getFeedbackInboxData } from "@/lib/workspace-inbox";
 import { requireWorkspaceAccess } from "@/lib/workspaces";
@@ -90,15 +91,17 @@ export default async function WorkspaceFeedbackPage({
       </section>
 
       <section className="space-y-4">
-        {data.items.length ? (
-          data.items.map((item) => (
+        <PaginatedList
+          initialPageSize={20}
+          items={data.items.map((item) => (
             <FeedbackActionCard key={item.id} item={item} />
-          ))
-        ) : (
-          <div className="rounded-lg border border-dashed border-border bg-card px-6 py-16 text-center text-sm text-muted-foreground">
-            No feedback items matched the current filter.
-          </div>
-        )}
+          ))}
+          emptyState={
+            <div className="rounded-lg border border-dashed border-border bg-card px-6 py-16 text-center text-sm text-muted-foreground">
+              No feedback items matched the current filter.
+            </div>
+          }
+        />
       </section>
     </div>
   );

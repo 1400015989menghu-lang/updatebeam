@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { SyncRetryButton } from "@/components/finance/sync-retry-button";
+import { PaginatedList, PaginatedTable } from "@/components/ui/pagination";
 import { classifyFinanceError } from "@/lib/finance/error-categorization";
 import { prisma } from "@/lib/prisma";
 import { requireWorkspaceAccess } from "@/lib/workspaces";
@@ -493,142 +494,125 @@ export default async function FinanceSyncJobsPage({
               Failed jobs retry automatically; you can also retry manually.
             </p>
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-sm">
-              <thead>
-                <tr className="bg-muted text-left text-[12px] uppercase tracking-[0.04em] text-muted-foreground">
-                  <th className="px-4 py-2.5 font-semibold">Document</th>
-                  <th className="px-4 py-2.5 font-semibold">Target object</th>
-                  <th className="px-4 py-2.5 font-semibold">Status</th>
-                  <th className="px-4 py-2.5 text-right font-semibold">
-                    Attempts
-                  </th>
-                  <th className="px-4 py-2.5 font-semibold">Finished</th>
-                  <th className="px-4 py-2.5 font-semibold">Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {allJobs.length ? (
-                  allJobs.map((job) => {
-                    const document = documentMap.get(job.entityId) || null;
-                    const latestLog = job.logs[0] || null;
-                    const hasError = Boolean(
-                      job.lastErrorMessage || latestLog?.errorCategory,
-                    );
-                    const classifiedError = classifyFinanceError({
-                      category: latestLog?.errorCategory || null,
-                      message:
-                        job.lastErrorMessage ||
-                        latestLog?.errorCategory ||
-                        null,
-                    });
-                    const repairAction = resolveSyncRepairAction({
-                      workspaceSlug,
-                      documentId: document?.id || null,
-                      documentStatus: document?.status || null,
-                      errorLabel: hasError ? classifiedError.label : null,
-                      returnTo: currentSyncContextHref,
-                      returnLabel: "Back to failed sync jobs",
-                    });
-                    const highlighted =
-                      highlightedDocumentId &&
-                      job.entityId === highlightedDocumentId;
+          <PaginatedTable
+            colSpan={6}
+            initialPageSize={20}
+            emptyState="No sync jobs yet. Once a document posts to SQL, its result and any retry options appear here."
+            head={
+              <tr className="bg-muted text-left text-[12px] uppercase tracking-[0.04em] text-muted-foreground">
+                <th className="px-4 py-2.5 font-semibold">Document</th>
+                <th className="px-4 py-2.5 font-semibold">Target object</th>
+                <th className="px-4 py-2.5 font-semibold">Status</th>
+                <th className="px-4 py-2.5 text-right font-semibold">
+                  Attempts
+                </th>
+                <th className="px-4 py-2.5 font-semibold">Finished</th>
+                <th className="px-4 py-2.5 font-semibold">Actions</th>
+              </tr>
+            }
+            rows={allJobs.map((job) => {
+              const document = documentMap.get(job.entityId) || null;
+              const latestLog = job.logs[0] || null;
+              const hasError = Boolean(
+                job.lastErrorMessage || latestLog?.errorCategory,
+              );
+              const classifiedError = classifyFinanceError({
+                category: latestLog?.errorCategory || null,
+                message:
+                  job.lastErrorMessage || latestLog?.errorCategory || null,
+              });
+              const repairAction = resolveSyncRepairAction({
+                workspaceSlug,
+                documentId: document?.id || null,
+                documentStatus: document?.status || null,
+                errorLabel: hasError ? classifiedError.label : null,
+                returnTo: currentSyncContextHref,
+                returnLabel: "Back to failed sync jobs",
+              });
+              const highlighted =
+                highlightedDocumentId &&
+                job.entityId === highlightedDocumentId;
 
-                    return (
-                      <tr
-                        key={job.id}
-                        className={`border-t border-border align-top ${
-                          highlighted ? "bg-accent-soft" : "hover:bg-muted/50"
-                        }`}
-                      >
-                        <td className="px-4 py-3">
-                          <div className="font-medium text-foreground">
-                            {document?.header?.docNo ||
-                              document?.sourceFileName ||
-                              sqlObjectLabel(job.sqlObjectType)}
-                          </div>
-                          <div className="mt-0.5 text-[12px] text-muted-foreground">
-                            {document?.header?.partyContact
-                              ? `${document.header.partyContact.name}`
-                              : sqlObjectLabel(job.entityType)}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3 text-foreground">
-                          {sqlObjectLabel(
-                            document?.header?.resolvedSqlObjectType ||
-                              job.sqlObjectType,
-                          )}
-                        </td>
-                        <td className="px-4 py-3">
-                          <StatusPill status={job.status} />
-                          {hasError ? (
-                            <div className="mt-1.5 text-[12px] font-medium text-danger">
-                              Needs attention
-                            </div>
-                          ) : null}
-                          {repairAction ? (
-                            <div className="mt-2 rounded-md border border-warn/40 bg-warn-soft px-2.5 py-2 text-[12px] text-warn">
-                              <div className="font-semibold">Suggested fix</div>
-                              <div className="mt-1">
-                                {repairAction.description}
-                              </div>
-                              <div className="mt-2">
-                                <Link
-                                  href={repairAction.href}
-                                  className="inline-flex h-7 items-center rounded-md border border-warn/50 bg-card px-2.5 font-medium text-warn"
-                                >
-                                  {repairAction.label}
-                                </Link>
-                              </div>
-                            </div>
-                          ) : null}
-                        </td>
-                        <td className="px-4 py-3 text-right tabular-nums text-foreground">
-                          {job.attemptCount}
-                        </td>
-                        <td className="px-4 py-3 text-[12.5px] tabular-nums text-muted-foreground">
-                          {formatDateTime(job.finishedAt)}
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="flex flex-col gap-2">
-                            {document ? (
-                              <Link
-                                href={`/app/workspaces/${encodeURIComponent(workspaceSlug)}/finance/documents/${encodeURIComponent(document.id)}`}
-                                className="inline-flex h-7 items-center rounded-md border border-input bg-card px-2.5 text-[12px] font-medium text-foreground transition hover:bg-muted"
-                              >
-                                Open document
-                              </Link>
-                            ) : null}
-                            {document && job.status === "FAILED" ? (
-                              <SyncRetryButton
-                                workspaceSlug={workspaceSlug}
-                                documentId={document.id}
-                              />
-                            ) : null}
-                          </div>
-                          {document ? (
-                            <div className="mt-1 text-[12px] text-muted-foreground">
-                              {documentStatusLabel(document.status)}
-                            </div>
-                          ) : null}
-                        </td>
-                      </tr>
-                    );
-                  })
-                ) : (
-                  <tr>
-                    <td
-                      colSpan={6}
-                      className="px-4 py-16 text-center text-sm text-muted-foreground"
-                    >
-                      No sync jobs yet. Once a document posts to SQL, its result
-                      and any retry options appear here.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+              return (
+                <tr
+                  key={job.id}
+                  className={`border-t border-border align-top ${
+                    highlighted ? "bg-accent-soft" : "hover:bg-muted/50"
+                  }`}
+                >
+                  <td className="px-4 py-3">
+                    <div className="font-medium text-foreground">
+                      {document?.header?.docNo ||
+                        document?.sourceFileName ||
+                        sqlObjectLabel(job.sqlObjectType)}
+                    </div>
+                    <div className="mt-0.5 text-[12px] text-muted-foreground">
+                      {document?.header?.partyContact
+                        ? `${document.header.partyContact.name}`
+                        : sqlObjectLabel(job.entityType)}
+                    </div>
+                  </td>
+                  <td className="px-4 py-3 text-foreground">
+                    {sqlObjectLabel(
+                      document?.header?.resolvedSqlObjectType ||
+                        job.sqlObjectType,
+                    )}
+                  </td>
+                  <td className="px-4 py-3">
+                    <StatusPill status={job.status} />
+                    {hasError ? (
+                      <div className="mt-1.5 text-[12px] font-medium text-danger">
+                        Needs attention
+                      </div>
+                    ) : null}
+                    {repairAction ? (
+                      <div className="mt-2 rounded-md border border-warn/40 bg-warn-soft px-2.5 py-2 text-[12px] text-warn">
+                        <div className="font-semibold">Suggested fix</div>
+                        <div className="mt-1">{repairAction.description}</div>
+                        <div className="mt-2">
+                          <Link
+                            href={repairAction.href}
+                            className="inline-flex h-7 items-center rounded-md border border-warn/50 bg-card px-2.5 font-medium text-warn"
+                          >
+                            {repairAction.label}
+                          </Link>
+                        </div>
+                      </div>
+                    ) : null}
+                  </td>
+                  <td className="px-4 py-3 text-right tabular-nums text-foreground">
+                    {job.attemptCount}
+                  </td>
+                  <td className="px-4 py-3 text-[12.5px] tabular-nums text-muted-foreground">
+                    {formatDateTime(job.finishedAt)}
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="flex flex-col gap-2">
+                      {document ? (
+                        <Link
+                          href={`/app/workspaces/${encodeURIComponent(workspaceSlug)}/finance/documents/${encodeURIComponent(document.id)}`}
+                          className="inline-flex h-7 items-center rounded-md border border-input bg-card px-2.5 text-[12px] font-medium text-foreground transition hover:bg-muted"
+                        >
+                          Open document
+                        </Link>
+                      ) : null}
+                      {document && job.status === "FAILED" ? (
+                        <SyncRetryButton
+                          workspaceSlug={workspaceSlug}
+                          documentId={document.id}
+                        />
+                      ) : null}
+                    </div>
+                    {document ? (
+                      <div className="mt-1 text-[12px] text-muted-foreground">
+                        {documentStatusLabel(document.status)}
+                      </div>
+                    ) : null}
+                  </td>
+                </tr>
+              );
+            })}
+          />
         </section>
 
         {/* RIGHT: master-data sync runs */}
@@ -639,9 +623,16 @@ export default async function FinanceSyncJobsPage({
           <p className="mt-0.5 text-[12.5px] text-muted-foreground">
             Recent pushes of customers, suppliers, items, tax codes and terms.
           </p>
-          <div className="mt-3 space-y-2.5">
-            {workspace?.financeMasterSyncRuns.length ? (
-              workspace.financeMasterSyncRuns.map((run) => (
+          <div className="mt-3">
+            <PaginatedList
+              initialPageSize={20}
+              itemsClassName="space-y-2.5"
+              emptyState={
+                <div className="rounded-md border border-dashed border-border bg-muted/40 px-4 py-10 text-center text-sm text-muted-foreground">
+                  No master-data sync runs yet.
+                </div>
+              }
+              items={(workspace?.financeMasterSyncRuns || []).map((run) => (
                 <div
                   key={run.id}
                   className="rounded-md border border-border bg-muted/40 p-3"
@@ -685,12 +676,8 @@ export default async function FinanceSyncJobsPage({
                     </div>
                   </dl>
                 </div>
-              ))
-            ) : (
-              <div className="rounded-md border border-dashed border-border bg-muted/40 px-4 py-10 text-center text-sm text-muted-foreground">
-                No master-data sync runs yet.
-              </div>
-            )}
+              ))}
+            />
           </div>
         </section>
       </div>

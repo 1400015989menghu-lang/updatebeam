@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { type ReactNode, useState, useTransition } from "react";
 
 import { Button } from "@/components/ui/button";
+import { PaginatedTable } from "@/components/ui/pagination";
 import { cn } from "@/lib/utils";
 import type { OperatorDirectoryData, WorkspaceMemberRoleOption } from "@/lib/workspace-admin";
 
@@ -193,89 +194,84 @@ export function OperatorDirectoryPanel({ data }: OperatorDirectoryPanelProps) {
 
       {/* Operators table */}
       <section className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-sm">
-            <thead>
-              <tr className="bg-muted text-left text-[12px] uppercase tracking-[0.04em] text-muted-foreground">
-                <th className="px-4 py-2.5 font-semibold">Operator</th>
-                <th className="px-4 py-2.5 font-semibold">App role</th>
-                <th className="px-4 py-2.5 text-right font-semibold">Workspaces</th>
-                <th className="px-4 py-2.5 font-semibold">Joined</th>
-                <th className="px-4 py-2.5 text-right font-semibold" />
-              </tr>
-            </thead>
-            <tbody>
-              {visibleOperators.map((operator) => (
-                <tr key={operator.userId} className="border-t border-border align-top hover:bg-muted/50">
-                  <td className="px-4 py-3">
-                    <div className="font-medium text-foreground">
-                      {operator.name || operator.email || "Signed-in operator"}
-                    </div>
-                    <div className="mt-0.5 text-[12.5px] text-muted-foreground">
-                      {operator.email || "No email available"}
-                    </div>
-                    {operator.currentWorkspaceMember ? (
-                      <div className="mt-1.5">
-                        <Badge tone="ok">In current workspace</Badge>
-                      </div>
-                    ) : null}
-                  </td>
-                  <td className="px-4 py-3">
-                    <Badge tone={operator.userRole === "ADMIN" ? "accent" : "soft"}>
-                      {roleLabel(operator.userRole)}
-                    </Badge>
-                  </td>
-                  <td className="px-4 py-3 text-right text-base font-semibold tabular-nums text-foreground">
-                    {operator.workspaceCount}
-                  </td>
-                  <td className="px-4 py-3 tabular-nums text-muted-foreground">
-                    {operator.joinedAt.slice(0, 10)}
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex flex-wrap items-center justify-end gap-2">
-                      <Link
-                        href={`/app/operators/${encodeURIComponent(operator.userId)}${data.currentWorkspace ? `?workspaceSlug=${encodeURIComponent(data.currentWorkspace.workspaceSlug)}` : ""}`}
-                        className="text-[13px] font-medium text-primary hover:underline"
+        <PaginatedTable
+          colSpan={5}
+          initialPageSize={20}
+          emptyState={
+            <>
+              No operators match this view. Adjust the search or workspace
+              relationship filter to broaden the directory again.
+            </>
+          }
+          head={
+            <tr className="bg-muted text-left text-[12px] uppercase tracking-[0.04em] text-muted-foreground">
+              <th className="px-4 py-2.5 font-semibold">Operator</th>
+              <th className="px-4 py-2.5 font-semibold">App role</th>
+              <th className="px-4 py-2.5 text-right font-semibold">Workspaces</th>
+              <th className="px-4 py-2.5 font-semibold">Joined</th>
+              <th className="px-4 py-2.5 text-right font-semibold" />
+            </tr>
+          }
+          rows={visibleOperators.map((operator) => (
+            <tr key={operator.userId} className="border-t border-border align-top hover:bg-muted/50">
+              <td className="px-4 py-3">
+                <div className="font-medium text-foreground">
+                  {operator.name || operator.email || "Signed-in operator"}
+                </div>
+                <div className="mt-0.5 text-[12.5px] text-muted-foreground">
+                  {operator.email || "No email available"}
+                </div>
+                {operator.currentWorkspaceMember ? (
+                  <div className="mt-1.5">
+                    <Badge tone="ok">In current workspace</Badge>
+                  </div>
+                ) : null}
+              </td>
+              <td className="px-4 py-3">
+                <Badge tone={operator.userRole === "ADMIN" ? "accent" : "soft"}>
+                  {roleLabel(operator.userRole)}
+                </Badge>
+              </td>
+              <td className="px-4 py-3 text-right text-base font-semibold tabular-nums text-foreground">
+                {operator.workspaceCount}
+              </td>
+              <td className="px-4 py-3 tabular-nums text-muted-foreground">
+                {operator.joinedAt.slice(0, 10)}
+              </td>
+              <td className="px-4 py-3">
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  <Link
+                    href={`/app/operators/${encodeURIComponent(operator.userId)}${data.currentWorkspace ? `?workspaceSlug=${encodeURIComponent(data.currentWorkspace.workspaceSlug)}` : ""}`}
+                    className="text-[13px] font-medium text-primary hover:underline"
+                  >
+                    View
+                  </Link>
+                  {canManage ? (
+                    <>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={isPending || !operator.canAddToCurrentWorkspace || !operator.email}
+                        onClick={() => addToCurrentWorkspace(operator.email, "MEMBER")}
                       >
-                        View
-                      </Link>
-                      {canManage ? (
-                        <>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            disabled={isPending || !operator.canAddToCurrentWorkspace || !operator.email}
-                            onClick={() => addToCurrentWorkspace(operator.email, "MEMBER")}
-                          >
-                            Add as member
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            disabled={isPending || !operator.canAddToCurrentWorkspace || !operator.email}
-                            onClick={() => addToCurrentWorkspace(operator.email, "ADMIN")}
-                          >
-                            Add as admin
-                          </Button>
-                        </>
-                      ) : null}
-                    </div>
-                  </td>
-                </tr>
-              ))}
-
-              {visibleOperators.length === 0 ? (
-                <tr className="border-t border-border">
-                  <td colSpan={5} className="px-4 py-10 text-center text-sm text-muted-foreground">
-                    No operators match this view. Adjust the search or workspace
-                    relationship filter to broaden the directory again.
-                  </td>
-                </tr>
-              ) : null}
-            </tbody>
-          </table>
-        </div>
+                        Add as member
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={isPending || !operator.canAddToCurrentWorkspace || !operator.email}
+                        onClick={() => addToCurrentWorkspace(operator.email, "ADMIN")}
+                      >
+                        Add as admin
+                      </Button>
+                    </>
+                  ) : null}
+                </div>
+              </td>
+            </tr>
+          ))}
+        />
       </section>
     </section>
   );

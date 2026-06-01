@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 
+import { PaginatedTable } from "@/components/ui/pagination";
 import { ImportManifestSourcesButton } from "@/components/workspace/import-manifest-sources-button";
 import { SOURCE_CATEGORY_OPTIONS, TRACKED_SOURCE_ADAPTER_OPTIONS } from "@/lib/monitoring";
 import { getWorkspaceTrackedSourcesData } from "@/lib/workspace-tracked-sources";
@@ -334,88 +335,83 @@ export default async function WorkspaceTrackedSourcesPage({
           ) : null}
         </div>
 
-        {data.items.length ? (
-          <table className="w-full border-collapse text-sm">
-            <thead>
-              <tr className="bg-muted text-left text-[12px] uppercase tracking-[0.04em] text-muted-foreground">
-                <th className="px-5 py-2.5 font-semibold">Name</th>
-                <th className="px-3 py-2.5 font-semibold">Category</th>
-                <th className="px-3 py-2.5 font-semibold">Cadence</th>
-                <th className="px-3 py-2.5 font-semibold">Visibility</th>
-                <th className="px-3 py-2.5 font-semibold">Acceptance</th>
-                <th className="px-3 py-2.5 text-right font-semibold">Updates</th>
-                <th className="px-3 py-2.5 text-right font-semibold">Reviews</th>
-                <th className="px-3 py-2.5 font-semibold">Last run</th>
-                <th className="px-5 py-2.5" />
-              </tr>
-            </thead>
-            <tbody>
-              {data.items.map((item) => (
-                <tr key={item.id} className="border-t border-border hover:bg-muted/50">
-                  <td className="px-5 py-3">
+        <PaginatedTable
+          colSpan={9}
+          initialPageSize={20}
+          emptyState="No tracked sources matched the current filters."
+          head={
+            <tr className="bg-muted text-left text-[12px] uppercase tracking-[0.04em] text-muted-foreground">
+              <th className="px-5 py-2.5 font-semibold">Name</th>
+              <th className="px-3 py-2.5 font-semibold">Category</th>
+              <th className="px-3 py-2.5 font-semibold">Cadence</th>
+              <th className="px-3 py-2.5 font-semibold">Visibility</th>
+              <th className="px-3 py-2.5 font-semibold">Acceptance</th>
+              <th className="px-3 py-2.5 text-right font-semibold">Updates</th>
+              <th className="px-3 py-2.5 text-right font-semibold">Reviews</th>
+              <th className="px-3 py-2.5 font-semibold">Last run</th>
+              <th className="px-5 py-2.5" />
+            </tr>
+          }
+          rows={data.items.map((item) => (
+            <tr key={item.id} className="border-t border-border hover:bg-muted/50">
+              <td className="px-5 py-3">
+                <Link
+                  href={`${trackedSourcesBase}/${encodeURIComponent(item.slug)}`}
+                  className="font-medium text-foreground hover:text-primary"
+                >
+                  {item.name}
+                </Link>
+                <div className="mt-0.5 text-[12px] text-muted-foreground">{item.adapterLabel}</div>
+              </td>
+              <td className="px-3 py-3 text-muted-foreground">{item.categoryLabel}</td>
+              <td className="px-3 py-3 text-muted-foreground">{item.automationMode}</td>
+              <td className="px-3 py-3">
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${stateBadge(item.stateLabel)}`}
+                >
+                  <span className="h-1.5 w-1.5 rounded-full bg-current" />
+                  {item.stateLabel}
+                </span>
+              </td>
+              <td className="px-3 py-3">
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${acceptanceBadge(item.acceptanceTier)}`}
+                >
+                  <span className="h-1.5 w-1.5 rounded-full bg-current" />
+                  {item.acceptanceLabel}
+                </span>
+              </td>
+              <td className="px-3 py-3 text-right tabular-nums text-foreground">
+                {item.updateCount}
+              </td>
+              <td className="px-3 py-3 text-right tabular-nums text-foreground">
+                {item.reviewItemCount}
+              </td>
+              <td className="px-3 py-3 tabular-nums text-muted-foreground">
+                {item.lastSuccessfulRunAt ? item.lastSuccessfulRunAt.slice(0, 10) : "Not yet"}
+              </td>
+              <td className="px-5 py-3 text-right whitespace-nowrap">
+                <Link
+                  href={`${trackedSourcesBase}/${encodeURIComponent(item.slug)}`}
+                  className="text-[13px] font-medium text-primary hover:underline"
+                >
+                  Open
+                </Link>
+                {item.isPublic ? (
+                  <>
+                    <span className="px-1.5 text-muted-foreground">·</span>
                     <Link
-                      href={`${trackedSourcesBase}/${encodeURIComponent(item.slug)}`}
-                      className="font-medium text-foreground hover:text-primary"
-                    >
-                      {item.name}
-                    </Link>
-                    <div className="mt-0.5 text-[12px] text-muted-foreground">{item.adapterLabel}</div>
-                  </td>
-                  <td className="px-3 py-3 text-muted-foreground">{item.categoryLabel}</td>
-                  <td className="px-3 py-3 text-muted-foreground">{item.automationMode}</td>
-                  <td className="px-3 py-3">
-                    <span
-                      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${stateBadge(item.stateLabel)}`}
-                    >
-                      <span className="h-1.5 w-1.5 rounded-full bg-current" />
-                      {item.stateLabel}
-                    </span>
-                  </td>
-                  <td className="px-3 py-3">
-                    <span
-                      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${acceptanceBadge(item.acceptanceTier)}`}
-                    >
-                      <span className="h-1.5 w-1.5 rounded-full bg-current" />
-                      {item.acceptanceLabel}
-                    </span>
-                  </td>
-                  <td className="px-3 py-3 text-right tabular-nums text-foreground">
-                    {item.updateCount}
-                  </td>
-                  <td className="px-3 py-3 text-right tabular-nums text-foreground">
-                    {item.reviewItemCount}
-                  </td>
-                  <td className="px-3 py-3 tabular-nums text-muted-foreground">
-                    {item.lastSuccessfulRunAt ? item.lastSuccessfulRunAt.slice(0, 10) : "Not yet"}
-                  </td>
-                  <td className="px-5 py-3 text-right whitespace-nowrap">
-                    <Link
-                      href={`${trackedSourcesBase}/${encodeURIComponent(item.slug)}`}
+                      href={`/sources/${encodeURIComponent(item.slug)}`}
                       className="text-[13px] font-medium text-primary hover:underline"
                     >
-                      Open
+                      Public
                     </Link>
-                    {item.isPublic ? (
-                      <>
-                        <span className="px-1.5 text-muted-foreground">·</span>
-                        <Link
-                          href={`/sources/${encodeURIComponent(item.slug)}`}
-                          className="text-[13px] font-medium text-primary hover:underline"
-                        >
-                          Public
-                        </Link>
-                      </>
-                    ) : null}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        ) : (
-          <div className="px-6 py-16 text-center text-sm text-muted-foreground">
-            No tracked sources matched the current filters.
-          </div>
-        )}
+                  </>
+                ) : null}
+              </td>
+            </tr>
+          ))}
+        />
       </section>
     </div>
   );

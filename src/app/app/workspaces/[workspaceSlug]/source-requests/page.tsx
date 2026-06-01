@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 
+import { PaginatedList } from "@/components/ui/pagination";
 import { SourceRequestActionCard } from "@/components/workspace/source-request-action-card";
 import { getSourceRequestInboxData } from "@/lib/workspace-inbox";
 import { requireWorkspaceAccess } from "@/lib/workspaces";
@@ -91,20 +92,22 @@ export default async function WorkspaceSourceRequestsPage({
       </section>
 
       <section className="space-y-4">
-        {data.items.length ? (
-          data.items.map((item) => (
+        <PaginatedList
+          initialPageSize={20}
+          items={data.items.map((item) => (
             <SourceRequestActionCard
               key={item.id}
               item={item}
               workspaceSlug={workspaceSlug}
               trackedSourceOptions={data.trackedSourceOptions}
             />
-          ))
-        ) : (
-          <div className="rounded-lg border border-dashed border-border bg-card px-6 py-16 text-center text-sm text-muted-foreground">
-            No source requests matched the current filter.
-          </div>
-        )}
+          ))}
+          emptyState={
+            <div className="rounded-lg border border-dashed border-border bg-card px-6 py-16 text-center text-sm text-muted-foreground">
+              No source requests matched the current filter.
+            </div>
+          }
+        />
       </section>
     </div>
   );

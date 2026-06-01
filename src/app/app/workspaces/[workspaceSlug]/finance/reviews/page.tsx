@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import Link from "next/link";
 
 import { ReviewQueueActions } from "@/components/finance/review-queue-actions";
+import { PaginatedTable } from "@/components/ui/pagination";
 import { getWorkspaceAutomationPolicy } from "@/lib/finance/automation-policy";
 import { buildFinanceCustomerConfirmationUrl } from "@/lib/finance/customer-confirmation";
 import { classifyCustomerDeliveryError } from "@/lib/finance/error-categorization";
@@ -559,170 +560,154 @@ export default async function FinanceReviewsPage({
 
       {/* Confirmation queue table */}
       <section className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-sm">
-            <thead>
-              <tr className="bg-muted text-left text-[12px] uppercase tracking-[0.04em] text-muted-foreground">
-                <th className="px-4 py-2.5 font-semibold">Document</th>
-                <th className="px-4 py-2.5 font-semibold">Status</th>
-                <th className="px-4 py-2.5 font-semibold">Party</th>
-                <th className="px-4 py-2.5 font-semibold">Target object</th>
-                <th className="px-4 py-2.5 font-semibold">Risk</th>
-                <th className="px-4 py-2.5 text-right font-semibold">
-                  Confidence
-                </th>
-                <th className="px-4 py-2.5 font-semibold">Customer email</th>
-                <th className="px-4 py-2.5 font-semibold">Updated</th>
-                <th className="px-4 py-2.5 font-semibold">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {documents.length ? (
-                documents.map((document) => {
-                  const approval = document.approvals[0] || null;
-                  const delivery = deliveryStatusLabel(
-                    approval?.lastDeliveryStatus,
-                  );
-                  const deliveryError =
-                    approval?.lastDeliveryStatus === "FAILED"
-                      ? classifyCustomerDeliveryError({
-                          message: approval.lastDeliveryError || null,
-                        })
-                      : null;
-                  const highRisk = isHighRisk(document.header?.riskLevel);
+        <PaginatedTable
+          colSpan={9}
+          initialPageSize={20}
+          emptyState="No documents match the current filters."
+          head={
+            <tr className="bg-muted text-left text-[12px] uppercase tracking-[0.04em] text-muted-foreground">
+              <th className="px-4 py-2.5 font-semibold">Document</th>
+              <th className="px-4 py-2.5 font-semibold">Status</th>
+              <th className="px-4 py-2.5 font-semibold">Party</th>
+              <th className="px-4 py-2.5 font-semibold">Target object</th>
+              <th className="px-4 py-2.5 font-semibold">Risk</th>
+              <th className="px-4 py-2.5 text-right font-semibold">
+                Confidence
+              </th>
+              <th className="px-4 py-2.5 font-semibold">Customer email</th>
+              <th className="px-4 py-2.5 font-semibold">Updated</th>
+              <th className="px-4 py-2.5 font-semibold">Actions</th>
+            </tr>
+          }
+          rows={documents.map((document) => {
+            const approval = document.approvals[0] || null;
+            const delivery = deliveryStatusLabel(approval?.lastDeliveryStatus);
+            const deliveryError =
+              approval?.lastDeliveryStatus === "FAILED"
+                ? classifyCustomerDeliveryError({
+                    message: approval.lastDeliveryError || null,
+                  })
+                : null;
+            const highRisk = isHighRisk(document.header?.riskLevel);
 
-                  return (
-                    <tr
-                      key={document.id}
-                      className="border-t border-border align-top hover:bg-muted/50"
-                    >
-                      <td className="px-4 py-3">
-                        <Link
-                          href={`/app/workspaces/${encodeURIComponent(workspaceSlug)}/finance/documents/${encodeURIComponent(document.id)}`}
-                          className="font-medium text-foreground hover:text-primary"
-                        >
-                          {document.header?.docNo || document.sourceFileName}
-                        </Link>
-                        <div className="mt-0.5 text-[12px] text-muted-foreground">
-                          {documentTypeLabel(document.documentType)}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <StatusPill status={document.status} />
-                      </td>
-                      <td className="px-4 py-3 text-foreground">
-                        {document.header?.partyContact ? (
-                          <>
-                            <div className="font-medium">
-                              {document.header.partyContact.name}
-                            </div>
-                            <div className="mt-0.5 text-[12px] text-muted-foreground">
-                              {document.header.partyContact.code}
-                            </div>
-                          </>
-                        ) : (
-                          <span className="text-muted-foreground">—</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-foreground">
-                        {sqlObjectLabel(document.header?.resolvedSqlObjectType)}
-                      </td>
-                      <td className="px-4 py-3">
-                        <span
-                          className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${
-                            highRisk
-                              ? BADGE_TONE_CLASS.danger
-                              : BADGE_TONE_CLASS.soft
-                          }`}
-                        >
-                          <span className="h-1.5 w-1.5 rounded-full bg-current" />
-                          {highRisk ? "High risk" : "Normal"}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3 text-right tabular-nums text-foreground">
-                        {confidenceLabel(
-                          document.extractions[0]?.confidenceScore,
-                        )}
-                      </td>
-                      <td className="px-4 py-3">
-                        {approval ? (
-                          <div className="space-y-1">
-                            <span
-                              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${BADGE_TONE_CLASS[delivery.tone]}`}
-                            >
-                              <span className="h-1.5 w-1.5 rounded-full bg-current" />
-                              {delivery.label}
-                            </span>
-                            <div className="text-[12px] text-muted-foreground tabular-nums">
-                              {approval.sentCount
-                                ? `Sent ${approval.sentCount}×`
-                                : "Not sent yet"}
-                              {approval.lastSentAt
-                                ? ` · ${formatDate(approval.lastSentAt)}`
-                                : ""}
-                            </div>
-                            {deliveryError ? (
-                              <div className="text-[12px] font-medium text-danger">
-                                Delivery issue detected
-                              </div>
-                            ) : null}
-                          </div>
-                        ) : (
-                          <span className="text-muted-foreground">—</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-[12.5px] tabular-nums text-muted-foreground">
-                        {formatDate(document.updatedAt)}
-                      </td>
-                      <td className="px-4 py-3">
-                        <ReviewQueueActions
-                          workspaceSlug={workspaceSlug}
-                          documentId={document.id}
-                          documentType={document.documentType}
-                          documentStatus={document.status}
-                          syncDecision={document.header?.syncDecision || null}
-                          currentTargetSqlObject={
-                            document.header?.resolvedSqlObjectType || null
-                          }
-                          returnTo={returnTo}
-                          returnLabel={returnLabel}
-                          currentPartyContactId={
-                            document.header?.partyContact?.id || null
-                          }
-                          contactOptions={contactOptions}
-                          customerConfirmationTask={
-                            approval
-                              ? {
-                                  sentCount: approval.sentCount,
-                                  customerEmail: approval.customerEmail,
-                                  lastDeliveryError: approval.lastDeliveryError,
-                                  errorLabel: deliveryError?.label || null,
-                                  confirmationUrl: approval.customerToken
-                                    ? buildFinanceCustomerConfirmationUrl(
-                                        approval.customerToken,
-                                      )
-                                    : null,
-                                }
-                              : null
-                          }
-                        />
-                      </td>
-                    </tr>
-                  );
-                })
-              ) : (
-                <tr>
-                  <td
-                    colSpan={9}
-                    className="px-4 py-16 text-center text-sm text-muted-foreground"
+            return (
+              <tr
+                key={document.id}
+                className="border-t border-border align-top hover:bg-muted/50"
+              >
+                <td className="px-4 py-3">
+                  <Link
+                    href={`/app/workspaces/${encodeURIComponent(workspaceSlug)}/finance/documents/${encodeURIComponent(document.id)}`}
+                    className="font-medium text-foreground hover:text-primary"
                   >
-                    No documents match the current filters.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+                    {document.header?.docNo || document.sourceFileName}
+                  </Link>
+                  <div className="mt-0.5 text-[12px] text-muted-foreground">
+                    {documentTypeLabel(document.documentType)}
+                  </div>
+                </td>
+                <td className="px-4 py-3">
+                  <StatusPill status={document.status} />
+                </td>
+                <td className="px-4 py-3 text-foreground">
+                  {document.header?.partyContact ? (
+                    <>
+                      <div className="font-medium">
+                        {document.header.partyContact.name}
+                      </div>
+                      <div className="mt-0.5 text-[12px] text-muted-foreground">
+                        {document.header.partyContact.code}
+                      </div>
+                    </>
+                  ) : (
+                    <span className="text-muted-foreground">—</span>
+                  )}
+                </td>
+                <td className="px-4 py-3 text-foreground">
+                  {sqlObjectLabel(document.header?.resolvedSqlObjectType)}
+                </td>
+                <td className="px-4 py-3">
+                  <span
+                    className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${
+                      highRisk
+                        ? BADGE_TONE_CLASS.danger
+                        : BADGE_TONE_CLASS.soft
+                    }`}
+                  >
+                    <span className="h-1.5 w-1.5 rounded-full bg-current" />
+                    {highRisk ? "High risk" : "Normal"}
+                  </span>
+                </td>
+                <td className="px-4 py-3 text-right tabular-nums text-foreground">
+                  {confidenceLabel(document.extractions[0]?.confidenceScore)}
+                </td>
+                <td className="px-4 py-3">
+                  {approval ? (
+                    <div className="space-y-1">
+                      <span
+                        className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${BADGE_TONE_CLASS[delivery.tone]}`}
+                      >
+                        <span className="h-1.5 w-1.5 rounded-full bg-current" />
+                        {delivery.label}
+                      </span>
+                      <div className="text-[12px] text-muted-foreground tabular-nums">
+                        {approval.sentCount
+                          ? `Sent ${approval.sentCount}×`
+                          : "Not sent yet"}
+                        {approval.lastSentAt
+                          ? ` · ${formatDate(approval.lastSentAt)}`
+                          : ""}
+                      </div>
+                      {deliveryError ? (
+                        <div className="text-[12px] font-medium text-danger">
+                          Delivery issue detected
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <span className="text-muted-foreground">—</span>
+                  )}
+                </td>
+                <td className="px-4 py-3 text-[12.5px] tabular-nums text-muted-foreground">
+                  {formatDate(document.updatedAt)}
+                </td>
+                <td className="px-4 py-3">
+                  <ReviewQueueActions
+                    workspaceSlug={workspaceSlug}
+                    documentId={document.id}
+                    documentType={document.documentType}
+                    documentStatus={document.status}
+                    syncDecision={document.header?.syncDecision || null}
+                    currentTargetSqlObject={
+                      document.header?.resolvedSqlObjectType || null
+                    }
+                    returnTo={returnTo}
+                    returnLabel={returnLabel}
+                    currentPartyContactId={
+                      document.header?.partyContact?.id || null
+                    }
+                    contactOptions={contactOptions}
+                    customerConfirmationTask={
+                      approval
+                        ? {
+                            sentCount: approval.sentCount,
+                            customerEmail: approval.customerEmail,
+                            lastDeliveryError: approval.lastDeliveryError,
+                            errorLabel: deliveryError?.label || null,
+                            confirmationUrl: approval.customerToken
+                              ? buildFinanceCustomerConfirmationUrl(
+                                  approval.customerToken,
+                                )
+                              : null,
+                          }
+                        : null
+                    }
+                  />
+                </td>
+              </tr>
+            );
+          })}
+        />
       </section>
     </div>
   );

@@ -6,6 +6,7 @@ import { type FormEvent, useState, useTransition } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PaginatedList, PaginatedTable } from "@/components/ui/pagination";
 import type {
   WorkspaceMembersData,
   WorkspaceMemberSummary,
@@ -353,34 +354,33 @@ export function WorkspaceMembersManager({
             </span>
           </span>
         </div>
-        {data.members.length === 0 ? (
-          <div className="px-5 py-12 text-center text-sm text-muted-foreground">
-            No members yet. Add an operator below to give this workspace a second
-            admin or contributor.
-          </div>
-        ) : (
-          <table className="w-full border-collapse text-sm">
-            <thead>
-              <tr className="bg-muted text-left text-[12px] uppercase tracking-[0.04em] text-muted-foreground">
-                <th className="px-4 py-2.5 font-semibold">Member</th>
-                <th className="px-3 py-2.5 font-semibold">Role</th>
-                <th className="px-3 py-2.5 font-semibold">Joined</th>
-                <th className="px-3 py-2.5 font-semibold">Default</th>
-                <th className="px-4 py-2.5 text-right font-semibold">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.members.map((member) => (
-                <MemberRow
-                  key={member.membershipId}
-                  workspaceSlug={workspaceSlug}
-                  member={member}
-                  canManageMembers={data.workspace.canManageMembers}
-                />
-              ))}
-            </tbody>
-          </table>
-        )}
+        <PaginatedTable
+          colSpan={5}
+          initialPageSize={20}
+          emptyState={
+            <>
+              No members yet. Add an operator below to give this workspace a
+              second admin or contributor.
+            </>
+          }
+          head={
+            <tr className="bg-muted text-left text-[12px] uppercase tracking-[0.04em] text-muted-foreground">
+              <th className="px-4 py-2.5 font-semibold">Member</th>
+              <th className="px-3 py-2.5 font-semibold">Role</th>
+              <th className="px-3 py-2.5 font-semibold">Joined</th>
+              <th className="px-3 py-2.5 font-semibold">Default</th>
+              <th className="px-4 py-2.5 text-right font-semibold">Actions</th>
+            </tr>
+          }
+          rows={data.members.map((member) => (
+            <MemberRow
+              key={member.membershipId}
+              workspaceSlug={workspaceSlug}
+              member={member}
+              canManageMembers={data.workspace.canManageMembers}
+            />
+          ))}
+        />
       </section>
 
       {/* Add existing operator */}
@@ -565,12 +565,21 @@ export function WorkspaceMembersManager({
           </label>
         </div>
 
-        <div className="mt-4 space-y-3">
-          {filteredOperators.map((operator) => (
-            <article
-              key={operator.userId}
-              className="rounded-md border border-border bg-muted/40 p-4"
-            >
+        <div className="mt-4">
+          <PaginatedList
+            initialPageSize={20}
+            emptyState={
+              <div className="rounded-md border border-dashed border-border bg-muted/40 px-5 py-10 text-center text-sm text-muted-foreground">
+                No operators match this filter. Try a different email fragment, or
+                use the onboarding guide above to help a teammate sign in for the
+                first time.
+              </div>
+            }
+            items={filteredOperators.map((operator) => (
+              <article
+                key={operator.userId}
+                className="rounded-md border border-border bg-muted/40 p-4"
+              >
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div className="min-w-0 space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
@@ -645,14 +654,8 @@ export function WorkspaceMembersManager({
                 ) : null}
               </div>
             </article>
-          ))}
-          {filteredOperators.length === 0 ? (
-            <div className="rounded-md border border-dashed border-border bg-muted/40 px-5 py-10 text-center text-sm text-muted-foreground">
-              No operators match this filter. Try a different email fragment, or
-              use the onboarding guide above to help a teammate sign in for the
-              first time.
-            </div>
-          ) : null}
+            ))}
+          />
         </div>
       </section>
     </div>
