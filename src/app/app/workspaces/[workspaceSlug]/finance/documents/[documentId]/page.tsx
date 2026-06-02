@@ -85,7 +85,7 @@ export default async function FinanceDocumentDetailPage({
 
   if (!document) {
     return (
-      <section className="rounded-[1.75rem] border border-dashed border-slate-300 bg-slate-50/80 px-4 py-16 text-center text-sm text-slate-500">
+      <section className="rounded-lg border border-dashed border-border bg-muted/40 px-4 py-16 text-center text-sm text-muted-foreground">
         Document not found in this workspace.
       </section>
     );

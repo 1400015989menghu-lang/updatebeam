@@ -175,7 +175,8 @@ function buildExtractionPrompt(input: {
 }
 
 export async function extractFinancePdfWithJmrai(input: {
-  absoluteFilePath: string;
+  absoluteFilePath?: string;
+  fileBytes?: Buffer;
   filename: string;
   workspaceCompanyName?: string | null;
   workspaceCompanyTaxNo?: string | null;
@@ -187,7 +188,14 @@ export async function extractFinancePdfWithJmrai(input: {
     }
   }
 
-  const fileBytes = await readFile(input.absoluteFilePath);
+  const fileBytes = input.fileBytes || (
+    input.absoluteFilePath ? await readFile(input.absoluteFilePath) : null
+  );
+
+  if (!fileBytes) {
+    throw new Error("A finance PDF file is required for extraction.");
+  }
+
   const base64Pdf = fileBytes.toString("base64");
 
   const response = await jmraiFetch<OpenAiCompatibleResponse>("/v1/responses", {

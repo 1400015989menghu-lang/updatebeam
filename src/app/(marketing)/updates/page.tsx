@@ -14,6 +14,8 @@ export const metadata = buildMetadata({
   keywords: updatesIndexKeywords,
 });
 
+export const dynamic = "force-dynamic";
+
 export default async function UpdatesIndexPage() {
   const updates = await listRecentPublicUpdates(48);
   const structuredData = buildUpdatesIndexStructuredData(updates);

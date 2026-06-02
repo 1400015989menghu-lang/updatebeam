@@ -24,6 +24,8 @@ type PublicSourceDetailView = NonNullable<Awaited<ReturnType<typeof getPublicSou
   reviewModeLabel?: string;
 };
 
+export const dynamic = "force-dynamic";
+
 function startCase(value: string) {
   return value
     .split(/[-_/]+/)

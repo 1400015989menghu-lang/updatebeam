@@ -1,3 +1,4 @@
+import type { FinanceSyncStatus, Prisma } from "@prisma/client";
 import Link from "next/link";
 
 import { MasterSyncButton } from "@/components/finance/master-sync-button";
@@ -41,6 +42,26 @@ function formatDateTime(value: Date | null | undefined) {
   return value ? value.toISOString().slice(0, 16).replace("T", " ") : "—";
 }
 
+function buildMasterDataHref(input: {
+  workspaceSlug: string;
+  source: string;
+  q?: string;
+  syncStatus?: string;
+  returnTo?: string | null;
+  returnLabel?: string | null;
+}) {
+  const params = new URLSearchParams({ source: input.source });
+  if (input.q) params.set("q", input.q);
+  if (input.syncStatus && input.syncStatus !== "all") {
+    params.set("syncStatus", input.syncStatus);
+  }
+  if (input.returnTo) {
+    params.set("returnTo", input.returnTo);
+    params.set("returnLabel", input.returnLabel || "Back");
+  }
+  return `/app/workspaces/${encodeURIComponent(input.workspaceSlug)}/finance/contacts?${params.toString()}`;
+}
+
 function StatusPill({
   tone,
   children,
@@ -67,13 +88,30 @@ export default async function FinanceContactsPage({
   params: Promise<{ workspaceSlug: string }>;
   searchParams?: Promise<{
     source?: string;
+    q?: string;
+    syncStatus?: string;
     returnTo?: string;
     returnLabel?: string;
   }>;
 }) {
   const { workspaceSlug } = await params;
   const resolved = (await searchParams) || {};
-  const source = resolved.source || "customer";
+  const source = [
+    "customer",
+    "supplier",
+    "all",
+    "stock",
+    "tax",
+    "terms",
+  ].includes(resolved.source || "")
+    ? resolved.source || "customer"
+    : "customer";
+  const q = (resolved.q || "").trim();
+  const syncStatus = ["DRAFT", "PENDING", "SYNCED", "FAILED"].includes(
+    resolved.syncStatus || "",
+  )
+    ? (resolved.syncStatus as FinanceSyncStatus)
+    : "all";
   const returnTo = resolved.returnTo || null;
   const returnLabel = resolved.returnLabel || "Back to customer confirmation";
   const returnQuery = returnTo
@@ -82,6 +120,59 @@ export default async function FinanceContactsPage({
         returnLabel,
       }).toString()}`
     : "";
+  const contactWhere: Prisma.FinanceContactWhereInput = {
+    active: true,
+    ...(source === "customer"
+      ? { contactType: "CUSTOMER" }
+      : source === "supplier"
+        ? { contactType: "SUPPLIER" }
+        : source === "all"
+          ? {}
+          : { id: "__none__" }),
+    ...(syncStatus !== "all" ? { syncStatus } : {}),
+    ...(q
+      ? {
+          OR: [
+            { code: { contains: q } },
+            { name: { contains: q } },
+            { email: { contains: q } },
+            { taxNo: { contains: q } },
+            { phone: { contains: q } },
+          ],
+        }
+      : {}),
+  };
+  const stockWhere: Prisma.FinanceStockItemWhereInput = {
+    active: true,
+    ...(q
+      ? {
+          OR: [
+            { code: { contains: q } },
+            { description: { contains: q } },
+            { taxCode: { contains: q } },
+            { salesAccount: { contains: q } },
+            { purchaseAccount: { contains: q } },
+          ],
+        }
+      : {}),
+  };
+  const taxWhere: Prisma.FinanceTaxCodeWhereInput = {
+    active: true,
+    ...(q
+      ? {
+          OR: [{ code: { contains: q } }, { description: { contains: q } }],
+        }
+      : {}),
+  };
+  const termsWhere: Prisma.FinanceTermWhereInput = {
+    active: true,
+    ...(q
+      ? {
+          OR: [{ code: { contains: q } }, { description: { contains: q } }],
+        }
+      : {}),
+  };
+
   const workspace = await prisma.workspace.findUnique({
     where: { slug: workspaceSlug },
     select: {
@@ -94,14 +185,7 @@ export default async function FinanceContactsPage({
         },
       },
       financeContacts: {
-        where: {
-          active: true,
-          ...(source === "customer"
-            ? { contactType: "CUSTOMER" }
-            : source === "supplier"
-              ? { contactType: "SUPPLIER" }
-              : {}),
-        },
+        where: contactWhere,
         orderBy: { updatedAt: "desc" },
         take: 20,
         select: {
@@ -121,16 +205,42 @@ export default async function FinanceContactsPage({
         },
       },
       financeStockItems: {
-        where: { active: true },
-        select: { id: true },
+        where: stockWhere,
+        orderBy: { updatedAt: "desc" },
+        take: 20,
+        select: {
+          id: true,
+          code: true,
+          description: true,
+          uom: true,
+          taxCode: true,
+          salesAccount: true,
+          purchaseAccount: true,
+          lastSyncedAt: true,
+        },
       },
       financeTaxCodes: {
-        where: { active: true },
-        select: { id: true },
+        where: taxWhere,
+        orderBy: { updatedAt: "desc" },
+        take: 20,
+        select: {
+          id: true,
+          code: true,
+          description: true,
+          rateText: true,
+          lastSyncedAt: true,
+        },
       },
       financeTerms: {
-        where: { active: true },
-        select: { id: true },
+        where: termsWhere,
+        orderBy: { updatedAt: "desc" },
+        take: 20,
+        select: {
+          id: true,
+          code: true,
+          description: true,
+          lastSyncedAt: true,
+        },
       },
     },
   });
@@ -151,9 +261,12 @@ export default async function FinanceContactsPage({
   );
 
   const contacts = workspace?.financeContacts || [];
-  const stockItemsCount = workspace?.financeStockItems.length || 0;
-  const taxCodesCount = workspace?.financeTaxCodes.length || 0;
-  const termsCount = workspace?.financeTerms.length || 0;
+  const stockItems = workspace?.financeStockItems || [];
+  const taxCodes = workspace?.financeTaxCodes || [];
+  const terms = workspace?.financeTerms || [];
+  const stockItemsCount = stockItems.length;
+  const taxCodesCount = taxCodes.length;
+  const termsCount = terms.length;
   const connection = workspace?.financeSqlConnection || null;
   const lastSyncMeta = connection?.syncEnabled
     ? syncStatusMeta(connection.lastSyncStatus)
@@ -163,7 +276,12 @@ export default async function FinanceContactsPage({
     { value: "customer", label: "Customers" },
     { value: "supplier", label: "Suppliers" },
     { value: "all", label: "All counterparties" },
+    { value: "stock", label: "Stock items" },
+    { value: "tax", label: "Tax codes" },
+    { value: "terms", label: "Payment terms" },
   ] as const;
+  const activeTitle =
+    tabs.find((tab) => tab.value === source)?.label || "Customers";
 
   const summary = [
     { label: "Customers / Suppliers", value: contacts.length, isCount: true },
@@ -226,7 +344,14 @@ export default async function FinanceContactsPage({
         {tabs.map((tab) => (
           <Link
             key={tab.value}
-            href={`/app/workspaces/${encodeURIComponent(workspaceSlug)}/finance/contacts?source=${encodeURIComponent(tab.value)}${returnQuery}`}
+            href={`${buildMasterDataHref({
+              workspaceSlug,
+              source: tab.value,
+              q,
+              syncStatus,
+              returnTo,
+              returnLabel,
+            })}${returnQuery && !returnTo ? returnQuery : ""}`}
             className={`inline-flex items-center rounded-md border px-3 py-1.5 text-[13px] font-medium transition ${
               source === tab.value
                 ? "border-primary bg-primary text-primary-foreground"
@@ -237,6 +362,63 @@ export default async function FinanceContactsPage({
           </Link>
         ))}
       </div>
+
+      <section className="rounded-lg border border-border bg-card p-4 shadow-sm">
+        <form className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_180px_auto]">
+          <input type="hidden" name="source" value={source} />
+          {returnTo ? <input type="hidden" name="returnTo" value={returnTo} /> : null}
+          {returnLabel ? (
+            <input type="hidden" name="returnLabel" value={returnLabel} />
+          ) : null}
+          <label className="space-y-1.5">
+            <span className="block text-[12px] font-semibold uppercase tracking-[0.03em] text-muted-foreground">
+              Search
+            </span>
+            <input
+              name="q"
+              defaultValue={q}
+              placeholder="Search by code, name, tax, or email"
+              className="h-10 w-full rounded-md border border-input bg-card px-3 text-sm text-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/20"
+            />
+          </label>
+          <label className="space-y-1.5">
+            <span className="block text-[12px] font-semibold uppercase tracking-[0.03em] text-muted-foreground">
+              Sync status
+            </span>
+            <select
+              name="syncStatus"
+              defaultValue={syncStatus}
+              disabled={!["customer", "supplier", "all"].includes(source)}
+              className="h-10 w-full rounded-md border border-input bg-card px-3 text-sm text-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/20 disabled:bg-muted disabled:text-muted-foreground"
+            >
+              <option value="all">All statuses</option>
+              <option value="DRAFT">Draft</option>
+              <option value="PENDING">Pending</option>
+              <option value="SYNCED">Synced</option>
+              <option value="FAILED">Failed</option>
+            </select>
+          </label>
+          <div className="flex items-end gap-2">
+            <button
+              type="submit"
+              className="inline-flex h-10 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
+            >
+              Apply filters
+            </button>
+            <Link
+              href={buildMasterDataHref({
+                workspaceSlug,
+                source,
+                returnTo,
+                returnLabel,
+              })}
+              className="inline-flex h-10 items-center rounded-md border border-input bg-card px-4 text-sm font-medium text-foreground transition hover:bg-muted"
+            >
+              Reset
+            </Link>
+          </div>
+        </form>
+      </section>
 
       {/* Read-only notice */}
       <div className="rounded-md border border-info/40 bg-info-soft px-4 py-3 text-[13px] text-info">
@@ -249,18 +431,15 @@ export default async function FinanceContactsPage({
       <section className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
         <div className="flex items-center justify-between border-b border-border px-5 py-3">
           <h2 className="text-sm font-semibold text-foreground">
-            {source === "supplier"
-              ? "Suppliers"
-              : source === "all"
-                ? "All counterparties"
-                : "Customers"}
+            {activeTitle}
           </h2>
         </div>
-        <PaginatedTable
-          colSpan={9}
-          initialPageSize={20}
-          emptyState="No SQL master data has been cached for this filter yet. Run “Sync from SQL” to pull records from the accounting system."
-          head={
+        {["customer", "supplier", "all"].includes(source) ? (
+          <PaginatedTable
+            colSpan={9}
+            initialPageSize={20}
+            emptyState="No SQL master data has been cached for this filter yet. Run “Sync from SQL” to pull records from the accounting system."
+            head={
             <tr className="bg-muted text-left text-[12px] uppercase tracking-[0.04em] text-muted-foreground">
               <th className="px-4 py-3 font-semibold">Code</th>
               <th className="px-4 py-3 font-semibold">Name</th>
@@ -272,8 +451,8 @@ export default async function FinanceContactsPage({
               <th className="px-4 py-3 font-semibold">Last synced</th>
               <th className="px-4 py-3" />
             </tr>
-          }
-          rows={contacts.map((row) => {
+            }
+            rows={contacts.map((row) => {
             const meta = syncStatusMeta(row.syncStatus);
             const dualRole =
               row.roleGroupKey && dualRoleKeys.has(row.roleGroupKey);
@@ -323,8 +502,94 @@ export default async function FinanceContactsPage({
                 </td>
               </tr>
             );
-          })}
-        />
+            })}
+          />
+        ) : null}
+        {source === "stock" ? (
+          <PaginatedTable
+            colSpan={7}
+            initialPageSize={20}
+            emptyState="No stock items match this filter yet. Run “Sync from SQL” to refresh master data."
+            head={
+              <tr className="bg-muted text-left text-[12px] uppercase tracking-[0.04em] text-muted-foreground">
+                <th className="px-4 py-3 font-semibold">Code</th>
+                <th className="px-4 py-3 font-semibold">Description</th>
+                <th className="px-4 py-3 font-semibold">UOM</th>
+                <th className="px-4 py-3 font-semibold">Tax code</th>
+                <th className="px-4 py-3 font-semibold">Sales account</th>
+                <th className="px-4 py-3 font-semibold">Purchase account</th>
+                <th className="px-4 py-3 font-semibold">Last synced</th>
+              </tr>
+            }
+            rows={stockItems.map((item) => (
+              <tr key={item.id} className="border-t border-border hover:bg-muted/50">
+                <td className="px-4 py-3 font-medium tabular-nums text-foreground">
+                  {item.code}
+                </td>
+                <td className="px-4 py-3 text-foreground">{item.description || "—"}</td>
+                <td className="px-4 py-3 text-foreground">{item.uom || "—"}</td>
+                <td className="px-4 py-3 text-foreground">{item.taxCode || "—"}</td>
+                <td className="px-4 py-3 text-foreground">{item.salesAccount || "—"}</td>
+                <td className="px-4 py-3 text-foreground">{item.purchaseAccount || "—"}</td>
+                <td className="px-4 py-3 tabular-nums text-muted-foreground">
+                  {formatDateTime(item.lastSyncedAt)}
+                </td>
+              </tr>
+            ))}
+          />
+        ) : null}
+        {source === "tax" ? (
+          <PaginatedTable
+            colSpan={4}
+            initialPageSize={20}
+            emptyState="No tax codes match this filter yet. Run “Sync from SQL” to refresh master data."
+            head={
+              <tr className="bg-muted text-left text-[12px] uppercase tracking-[0.04em] text-muted-foreground">
+                <th className="px-4 py-3 font-semibold">Code</th>
+                <th className="px-4 py-3 font-semibold">Description</th>
+                <th className="px-4 py-3 font-semibold">Rate</th>
+                <th className="px-4 py-3 font-semibold">Last synced</th>
+              </tr>
+            }
+            rows={taxCodes.map((item) => (
+              <tr key={item.id} className="border-t border-border hover:bg-muted/50">
+                <td className="px-4 py-3 font-medium tabular-nums text-foreground">
+                  {item.code}
+                </td>
+                <td className="px-4 py-3 text-foreground">{item.description || "—"}</td>
+                <td className="px-4 py-3 text-foreground">{item.rateText || "—"}</td>
+                <td className="px-4 py-3 tabular-nums text-muted-foreground">
+                  {formatDateTime(item.lastSyncedAt)}
+                </td>
+              </tr>
+            ))}
+          />
+        ) : null}
+        {source === "terms" ? (
+          <PaginatedTable
+            colSpan={3}
+            initialPageSize={20}
+            emptyState="No payment terms match this filter yet. Run “Sync from SQL” to refresh master data."
+            head={
+              <tr className="bg-muted text-left text-[12px] uppercase tracking-[0.04em] text-muted-foreground">
+                <th className="px-4 py-3 font-semibold">Code</th>
+                <th className="px-4 py-3 font-semibold">Description</th>
+                <th className="px-4 py-3 font-semibold">Last synced</th>
+              </tr>
+            }
+            rows={terms.map((item) => (
+              <tr key={item.id} className="border-t border-border hover:bg-muted/50">
+                <td className="px-4 py-3 font-medium tabular-nums text-foreground">
+                  {item.code}
+                </td>
+                <td className="px-4 py-3 text-foreground">{item.description || "—"}</td>
+                <td className="px-4 py-3 tabular-nums text-muted-foreground">
+                  {formatDateTime(item.lastSyncedAt)}
+                </td>
+              </tr>
+            ))}
+          />
+        ) : null}
       </section>
     </div>
   );

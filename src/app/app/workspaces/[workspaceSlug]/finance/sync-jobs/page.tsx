@@ -97,6 +97,10 @@ function triggerLabel(value: string) {
   }
 }
 
+function normalizeFilter(value: string | null | undefined) {
+  return String(value || "").trim().toLowerCase();
+}
+
 function formatDateTime(value: Date | null | undefined) {
   return value ? value.toISOString().slice(0, 16).replace("T", " ") : "—";
 }
@@ -274,7 +278,12 @@ export default async function FinanceSyncJobsPage({
   searchParams,
 }: {
   params: Promise<{ workspaceSlug: string }>;
-  searchParams?: Promise<{ documentId?: string; status?: string }>;
+  searchParams?: Promise<{
+    documentId?: string;
+    q?: string;
+    status?: string;
+    entity?: string;
+  }>;
 }) {
   const { workspaceSlug } = await params;
   const resolvedSearchParams = (await searchParams) || {};
@@ -287,34 +296,50 @@ export default async function FinanceSyncJobsPage({
     resolvedSearchParams.documentId.trim()
       ? resolvedSearchParams.documentId
       : null;
+  const q = (resolvedSearchParams.q || "").trim();
   const activeStatusFilter =
-    resolvedSearchParams.status === "failed" ? "failed" : "all";
+    ["queued", "running", "succeeded", "failed", "canceled"].includes(
+      normalizeFilter(resolvedSearchParams.status),
+    )
+      ? normalizeFilter(resolvedSearchParams.status)
+      : "all";
+  const activeEntityFilter =
+    ["customerinvoice", "supplierinvoice", "purchaseinvoice"].includes(
+      normalizeFilter(resolvedSearchParams.entity),
+    )
+      ? normalizeFilter(resolvedSearchParams.entity)
+      : "all";
   const currentSyncContextParams = new URLSearchParams();
   if (highlightedDocumentId) {
     currentSyncContextParams.set("documentId", highlightedDocumentId);
   }
-  if (activeStatusFilter === "failed") {
-    currentSyncContextParams.set("status", "failed");
+  if (q) {
+    currentSyncContextParams.set("q", q);
+  }
+  if (activeStatusFilter !== "all") {
+    currentSyncContextParams.set("status", activeStatusFilter);
+  }
+  if (activeEntityFilter !== "all") {
+    currentSyncContextParams.set("entity", activeEntityFilter);
   }
   const currentSyncContextHref = `/app/workspaces/${encodeURIComponent(workspaceSlug)}/finance/sync-jobs${currentSyncContextParams.toString() ? `?${currentSyncContextParams.toString()}` : ""}`;
   const financeHomeHref = `/app/workspaces/${encodeURIComponent(workspaceSlug)}/finance?focusStep=05#finance-process-overview`;
   const allJobsHref = `/app/workspaces/${encodeURIComponent(workspaceSlug)}/finance/sync-jobs`;
   const failedJobsHref = `${allJobsHref}?status=failed`;
+  const jobWhere = {
+    ...(highlightedDocumentId ? { entityId: highlightedDocumentId } : {}),
+    ...(activeStatusFilter !== "all"
+      ? { status: activeStatusFilter.toUpperCase() as "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED" | "CANCELED" }
+      : {}),
+    ...(activeEntityFilter !== "all"
+      ? { sqlObjectType: activeEntityFilter.toUpperCase() }
+      : {}),
+  };
   const workspace = await prisma.workspace.findUnique({
     where: { slug: workspaceSlug },
     select: {
       financeSqlSyncJobs: {
-        where:
-          highlightedDocumentId || activeStatusFilter === "failed"
-            ? {
-                ...(highlightedDocumentId
-                  ? { entityId: highlightedDocumentId }
-                  : {}),
-                ...(activeStatusFilter === "failed"
-                  ? { status: "FAILED" }
-                  : {}),
-              }
-            : undefined,
+        where: Object.keys(jobWhere).length ? jobWhere : undefined,
         select: {
           id: true,
           status: true,
@@ -336,7 +361,7 @@ export default async function FinanceSyncJobsPage({
           },
         },
         orderBy: { createdAt: "desc" },
-        take: 20,
+        take: 100,
       },
       financeMasterSyncRuns: {
         select: {
@@ -354,8 +379,8 @@ export default async function FinanceSyncJobsPage({
       },
     },
   });
-  const allJobs = workspace?.financeSqlSyncJobs || [];
-  const documentIds = allJobs.map((job) => job.entityId);
+  const databaseJobs = workspace?.financeSqlSyncJobs || [];
+  const documentIds = databaseJobs.map((job) => job.entityId);
   const documents = documentIds.length
     ? await prisma.financeDocument.findMany({
         where: {
@@ -387,6 +412,26 @@ export default async function FinanceSyncJobsPage({
   const documentMap = new Map(
     documents.map((document) => [document.id, document]),
   );
+  const allJobs = q
+    ? databaseJobs.filter((job) => {
+        const document = documentMap.get(job.entityId) || null;
+        const haystack = [
+          job.sqlObjectType,
+          job.entityType,
+          job.status,
+          job.lastErrorMessage,
+          document?.sourceFileName,
+          document?.header?.docNo,
+          document?.header?.resolvedSqlObjectType,
+          document?.header?.partyContact?.code,
+          document?.header?.partyContact?.name,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        return haystack.includes(q.toLowerCase());
+      })
+    : databaseJobs;
   const syncMetrics: Array<{ label: string; value: number; tone: BadgeTone }> = [
     {
       label: "Queued",
@@ -442,6 +487,71 @@ export default async function FinanceSyncJobsPage({
         </Link>
       </div>
 
+      <section className="rounded-lg border border-border bg-card p-4 shadow-sm">
+        <form className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_180px_200px_auto]">
+          {highlightedDocumentId ? (
+            <input type="hidden" name="documentId" value={highlightedDocumentId} />
+          ) : null}
+          <label className="space-y-1.5">
+            <span className="block text-[12px] font-semibold uppercase tracking-[0.03em] text-muted-foreground">
+              Search
+            </span>
+            <input
+              name="q"
+              defaultValue={q}
+              placeholder="Search doc, party, target, or error"
+              className="h-10 w-full rounded-md border border-input bg-card px-3 text-sm text-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/20"
+            />
+          </label>
+          <label className="space-y-1.5">
+            <span className="block text-[12px] font-semibold uppercase tracking-[0.03em] text-muted-foreground">
+              Status
+            </span>
+            <select
+              name="status"
+              defaultValue={activeStatusFilter}
+              className="h-10 w-full rounded-md border border-input bg-card px-3 text-sm text-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/20"
+            >
+              <option value="all">All statuses</option>
+              <option value="queued">Queued</option>
+              <option value="running">Running</option>
+              <option value="succeeded">Succeeded</option>
+              <option value="failed">Failed</option>
+              <option value="canceled">Canceled</option>
+            </select>
+          </label>
+          <label className="space-y-1.5">
+            <span className="block text-[12px] font-semibold uppercase tracking-[0.03em] text-muted-foreground">
+              Target object
+            </span>
+            <select
+              name="entity"
+              defaultValue={activeEntityFilter}
+              className="h-10 w-full rounded-md border border-input bg-card px-3 text-sm text-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/20"
+            >
+              <option value="all">All targets</option>
+              <option value="customerinvoice">Customer Invoice</option>
+              <option value="supplierinvoice">Supplier Invoice</option>
+              <option value="purchaseinvoice">Purchase Invoice</option>
+            </select>
+          </label>
+          <div className="flex items-end gap-2">
+            <button
+              type="submit"
+              className="inline-flex h-10 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
+            >
+              Apply filters
+            </button>
+            <Link
+              href={highlightedDocumentId ? `${allJobsHref}?documentId=${encodeURIComponent(highlightedDocumentId)}` : allJobsHref}
+              className="inline-flex h-10 items-center rounded-md border border-input bg-card px-4 text-sm font-medium text-foreground transition hover:bg-muted"
+            >
+              Reset
+            </Link>
+          </div>
+        </form>
+      </section>
+
       {/* KPI row */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         {syncMetrics.map((metric) => (
@@ -461,7 +571,7 @@ export default async function FinanceSyncJobsPage({
       </div>
 
       {/* Context banner */}
-      {highlightedDocumentId || activeStatusFilter === "failed" ? (
+      {highlightedDocumentId || activeStatusFilter !== "all" || activeEntityFilter !== "all" ? (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-info/40 bg-info-soft px-4 py-3 text-sm text-info">
           <div className="space-y-1">
             {highlightedDocumentId ? (

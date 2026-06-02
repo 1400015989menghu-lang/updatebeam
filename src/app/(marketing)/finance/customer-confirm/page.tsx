@@ -9,6 +9,8 @@ export const metadata = buildMetadata({
   path: "/finance/customer-confirm",
 });
 
+export const dynamic = "force-dynamic";
+
 function decimalString(value: unknown) {
   if (value === null || value === undefined) {
     return null;

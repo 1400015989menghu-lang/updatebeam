@@ -1,5 +1,6 @@
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { put } from "@vercel/blob";
 
 const FINANCE_UPLOAD_ROOT =
   process.env.FINANCE_UPLOAD_DIR ||
@@ -27,6 +28,14 @@ export function financeAbsoluteUploadPath(relativePath: string) {
   return path.join(FINANCE_UPLOAD_ROOT, relativePath);
 }
 
+function shouldUseBlobStorage() {
+  return Boolean(process.env.BLOB_READ_WRITE_TOKEN);
+}
+
+function isRemoteUploadPath(value: string) {
+  return /^https?:\/\//i.test(value);
+}
+
 export async function saveFinancePdfUpload(input: {
   workspaceId: string;
   documentId: string;
@@ -37,6 +46,22 @@ export async function saveFinancePdfUpload(input: {
     documentId: input.documentId,
     originalName: input.file.name,
   });
+  const bytes = input.file.size;
+
+  if (shouldUseBlobStorage()) {
+    const blob = await put(relativePath, input.file, {
+      access: "public",
+      allowOverwrite: true,
+      contentType: input.file.type || "application/pdf",
+    });
+
+    return {
+      relativePath: blob.url,
+      absolutePath: blob.url,
+      bytes,
+    };
+  }
+
   const absolutePath = financeAbsoluteUploadPath(relativePath);
 
   await mkdir(path.dirname(absolutePath), { recursive: true });
@@ -51,11 +76,37 @@ export async function saveFinancePdfUpload(input: {
 }
 
 export async function readFinanceUpload(relativePath: string) {
+  if (isRemoteUploadPath(relativePath)) {
+    const response = await fetch(relativePath);
+
+    if (!response.ok) {
+      throw new Error(`Failed to read uploaded document: ${response.status}.`);
+    }
+
+    return Buffer.from(await response.arrayBuffer());
+  }
+
   const absolutePath = financeAbsoluteUploadPath(relativePath);
   return readFile(absolutePath);
 }
 
+export async function readFinanceUploadBytes(relativePath: string) {
+  return readFinanceUpload(relativePath);
+}
+
 export async function getFinanceUploadStats(relativePath: string) {
+  if (isRemoteUploadPath(relativePath)) {
+    const response = await fetch(relativePath, { method: "HEAD" });
+
+    if (!response.ok) {
+      throw new Error(`Failed to inspect uploaded document: ${response.status}.`);
+    }
+
+    return {
+      size: Number(response.headers.get("content-length") || 0),
+    };
+  }
+
   const absolutePath = financeAbsoluteUploadPath(relativePath);
   return stat(absolutePath);
 }

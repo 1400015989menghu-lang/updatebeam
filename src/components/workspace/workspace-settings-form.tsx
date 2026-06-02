@@ -47,25 +47,27 @@ export function WorkspaceSettingsForm({
   }
 
   return (
-    <section className="rounded-[1.75rem] border border-slate-200 bg-white/90 p-6 shadow-sm shadow-slate-200/50">
+    <section className="rounded-lg border border-border bg-card p-5 shadow-sm">
       <div>
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">
-          Workspace settings
-        </p>
-        <h2 className="mt-2 text-2xl font-semibold text-slate-950">Identity and naming</h2>
-        <p className="mt-2 max-w-3xl text-sm leading-7 text-slate-600">
-          Keep the workspace name current so internal operators know where source requests, feedback, and reviews belong.
+        <h2 className="text-sm font-semibold text-foreground">
+          Identity and naming
+        </h2>
+        <p className="mt-1 max-w-3xl text-[12.5px] leading-6 text-muted-foreground">
+          Keep the workspace name current so internal operators know where
+          source requests, feedback, and reviews belong.
         </p>
       </div>
 
       <div className="mt-5 grid gap-4 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
-        <label className="space-y-2 text-sm font-medium text-slate-800">
-          Workspace name
+        <label className="space-y-1.5">
+          <span className="block text-[12px] font-semibold uppercase tracking-[0.03em] text-muted-foreground">
+            Workspace name
+          </span>
           <input
             value={name}
             onChange={(event) => setName(event.target.value)}
             disabled={!canManage || isPending}
-            className="h-11 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none focus:border-emerald-300 disabled:bg-slate-100 disabled:text-slate-500"
+            className="h-10 w-full rounded-md border border-input bg-card px-3 text-sm text-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/20 disabled:bg-muted disabled:text-muted-foreground"
           />
         </label>
 
@@ -79,21 +81,22 @@ export function WorkspaceSettingsForm({
       </div>
 
       {!canManage ? (
-        <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+        <p className="mt-4 rounded-md border border-warn/40 bg-warn-soft px-3 py-2 text-sm text-warn">
           Only workspace owners or admins can change workspace settings.
         </p>
       ) : null}
 
       {error ? (
-        <p className="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>
+        <p className="mt-4 rounded-md border border-danger/40 bg-danger-soft px-3 py-2 text-sm text-danger">
+          {error}
+        </p>
       ) : null}
 
       {success ? (
-        <p className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700">
+        <p className="mt-4 rounded-md border border-ok/40 bg-ok-soft px-3 py-2 text-sm text-ok">
           {success}
         </p>
       ) : null}
     </section>
   );
 }
-

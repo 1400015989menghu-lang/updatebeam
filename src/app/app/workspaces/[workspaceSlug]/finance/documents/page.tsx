@@ -113,6 +113,14 @@ function confidenceLabel(value: number | null | undefined) {
   return `${Math.round(value <= 1 ? value * 100 : value)}%`;
 }
 
+function parseDateBoundary(value: string | undefined, endOfDay = false) {
+  if (!value) {
+    return null;
+  }
+  const date = new Date(`${value}T${endOfDay ? "23:59:59.999" : "00:00:00.000"}`);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
 const salesDocumentTypes: FinanceDocumentType[] = [
   "SALES_RECEIVABLE",
   "SALES_RECEIPT",
@@ -136,16 +144,26 @@ export default async function FinanceDocumentsPage({
   searchParams,
 }: {
   params: Promise<{ workspaceSlug: string }>;
-  searchParams?: Promise<{ type?: string; status?: string }>;
+  searchParams?: Promise<{
+    q?: string;
+    from?: string;
+    to?: string;
+    type?: string;
+    status?: string;
+  }>;
 }) {
   const { workspaceSlug } = await params;
   const resolved = (await searchParams) || {};
+  const q = (resolved.q || "").trim();
+  const from = resolved.from || "";
+  const to = resolved.to || "";
   const access = await requireWorkspaceAccess({
     workspaceSlug,
     callbackUrl: `/app/workspaces/${encodeURIComponent(workspaceSlug)}/finance/documents`,
   });
   const type = resolved.type || "all";
   const status = resolved.status || "all";
+  const andFilters: Prisma.FinanceDocumentWhereInput[] = [];
   const where: Prisma.FinanceDocumentWhereInput = {
     workspaceId: access.workspaceId,
   };
@@ -162,6 +180,45 @@ export default async function FinanceDocumentsPage({
     where.status = "SYNCED";
   } else if (status === "failed") {
     where.status = "SYNC_FAILED";
+  }
+
+  if (q) {
+    andFilters.push({
+      OR: [
+        { sourceFileName: { contains: q } },
+        {
+          header: {
+            is: {
+              OR: [
+                { docNo: { contains: q } },
+                { description: { contains: q } },
+                { partyContact: { is: { code: { contains: q } } } },
+                { partyContact: { is: { name: { contains: q } } } },
+              ],
+            },
+          },
+        },
+      ],
+    });
+  }
+
+  const fromDate = parseDateBoundary(from);
+  const toDate = parseDateBoundary(to, true);
+  if (fromDate || toDate) {
+    andFilters.push({
+      header: {
+        is: {
+          docDate: {
+            ...(fromDate ? { gte: fromDate } : {}),
+            ...(toDate ? { lte: toDate } : {}),
+          },
+        },
+      },
+    });
+  }
+
+  if (andFilters.length) {
+    where.AND = andFilters;
   }
 
   const documents = await prisma.financeDocument.findMany({
@@ -207,10 +264,10 @@ export default async function FinanceDocumentsPage({
     (row) => row.status === "SYNC_FAILED",
   ).length;
   const salesCount = allDocuments.filter(
-    (row) => row.documentType !== "PURCHASE_INVOICE",
+    (row) => salesDocumentTypes.includes(row.documentType),
   ).length;
   const purchaseCount = allDocuments.filter(
-    (row) => row.documentType === "PURCHASE_INVOICE",
+    (row) => purchaseDocumentTypes.includes(row.documentType),
   ).length;
 
   const kpis = [
@@ -225,6 +282,7 @@ export default async function FinanceDocumentsPage({
       accent: "var(--warn)",
     },
     { label: "Sales documents", value: salesCount, accent: "var(--ink-3)" },
+    { label: "Purchase documents", value: purchaseCount, accent: "var(--info)" },
     { label: "Synced", value: syncedCount, accent: "var(--ok)" },
     { label: "Sync failed", value: failedCount, accent: "var(--danger)" },
   ];
@@ -242,7 +300,14 @@ export default async function FinanceDocumentsPage({
   ] as const;
 
   function buildFilterHref(nextType: string, nextStatus: string) {
-    return `/app/workspaces/${encodeURIComponent(workspaceSlug)}/finance/documents?type=${encodeURIComponent(nextType)}&status=${encodeURIComponent(nextStatus)}`;
+    const params = new URLSearchParams({
+      type: nextType,
+      status: nextStatus,
+    });
+    if (q) params.set("q", q);
+    if (from) params.set("from", from);
+    if (to) params.set("to", to);
+    return `/app/workspaces/${encodeURIComponent(workspaceSlug)}/finance/documents?${params.toString()}`;
   }
 
   const pillBase =
@@ -254,7 +319,7 @@ export default async function FinanceDocumentsPage({
   return (
     <div className="space-y-5">
       {/* KPI row */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
         {kpis.map((kpi) => (
           <div
             key={kpi.label}
@@ -288,7 +353,58 @@ export default async function FinanceDocumentsPage({
 
       {/* Filter bar */}
       <section className="rounded-lg border border-border bg-card p-4 shadow-sm">
-        <div className="space-y-3">
+        <form className="mb-4 grid gap-3 lg:grid-cols-[minmax(0,1fr)_160px_160px_auto]">
+          <input type="hidden" name="type" value={type} />
+          <input type="hidden" name="status" value={status} />
+          <label className="space-y-1.5">
+            <span className="block text-[12px] font-semibold uppercase tracking-[0.03em] text-muted-foreground">
+              Search
+            </span>
+            <input
+              name="q"
+              defaultValue={q}
+              placeholder="Search doc no, file name, or party"
+              className="h-10 w-full rounded-md border border-input bg-card px-3 text-sm text-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/20"
+            />
+          </label>
+          <label className="space-y-1.5">
+            <span className="block text-[12px] font-semibold uppercase tracking-[0.03em] text-muted-foreground">
+              From
+            </span>
+            <input
+              type="date"
+              name="from"
+              defaultValue={from}
+              className="h-10 w-full rounded-md border border-input bg-card px-3 text-sm text-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/20"
+            />
+          </label>
+          <label className="space-y-1.5">
+            <span className="block text-[12px] font-semibold uppercase tracking-[0.03em] text-muted-foreground">
+              To
+            </span>
+            <input
+              type="date"
+              name="to"
+              defaultValue={to}
+              className="h-10 w-full rounded-md border border-input bg-card px-3 text-sm text-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/20"
+            />
+          </label>
+          <div className="flex items-end gap-2">
+            <button
+              type="submit"
+              className="inline-flex h-10 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
+            >
+              Apply filters
+            </button>
+            <Link
+              href={`/app/workspaces/${encodeURIComponent(workspaceSlug)}/finance/documents`}
+              className="inline-flex h-10 items-center rounded-md border border-input bg-card px-4 text-sm font-medium text-foreground transition hover:bg-muted"
+            >
+              Reset
+            </Link>
+          </div>
+        </form>
+        <div className="space-y-3 border-t border-border pt-4">
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[12px] font-semibold uppercase tracking-[0.03em] text-muted-foreground">
               Type

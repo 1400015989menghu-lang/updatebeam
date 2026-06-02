@@ -18,6 +18,8 @@ export const metadata = buildMetadata({
   keywords: sourcePageKeywords,
 });
 
+export const dynamic = "force-dynamic";
+
 export default async function SourcesPage() {
   const sources = (await listPublicTrackedSources()).map((source) => ({
     ...source,

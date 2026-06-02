@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { type ReactNode, useEffect, useState, useTransition } from "react";
+import { type ReactNode, useState, useTransition } from "react";
 
 import { DocumentUploadForm } from "@/components/finance/document-upload-form";
 import { Button } from "@/components/ui/button";
@@ -676,10 +676,6 @@ function AiEvidenceActions({
           returnLabel: "Back to AI workbench",
         })
       : null;
-
-  useEffect(() => {
-    setPartyContactId(citation.meta?.partyContactId || "");
-  }, [citation.meta?.partyContactId]);
 
   function runAction(action: () => Promise<void>) {
     setFeedback(null);
@@ -1401,20 +1397,26 @@ export function FinanceAiQueryClient({
   const router = useRouter();
   const pathname = usePathname();
   const [isPending, startTransition] = useTransition();
+  const sessionKey = selectedSessionId || "new-session";
   const [query, setQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [messages, setMessages] = useState(initialMessages);
-  const [citationOverrides, setCitationOverrides] = useState<
-    Record<string, CitationOverride>
-  >({});
-
-  useEffect(() => {
-    setMessages(initialMessages);
-  }, [initialMessages, selectedSessionId]);
-
-  useEffect(() => {
-    setCitationOverrides({});
-  }, [selectedSessionId]);
+  const [messageState, setMessageState] = useState({
+    key: sessionKey,
+    messages: initialMessages,
+  });
+  const [citationOverrideState, setCitationOverrideState] = useState<{
+    key: string;
+    overrides: Record<string, CitationOverride>;
+  }>({
+    key: sessionKey,
+    overrides: {},
+  });
+  const messages =
+    messageState.key === sessionKey ? messageState.messages : initialMessages;
+  const citationOverrides =
+    citationOverrideState.key === sessionKey
+      ? citationOverrideState.overrides
+      : {};
 
   const latestAssistantMessage =
     [...messages].reverse().find((message) => message.role === "ASSISTANT") ||
@@ -1495,7 +1497,14 @@ export function FinanceAiQueryClient({
         },
       ];
 
-      setMessages((current) => [...current, ...nextMessages]);
+      setMessageState((current) => {
+        const currentMessages =
+          current.key === sessionKey ? current.messages : initialMessages;
+        return {
+          key: sessionKey,
+          messages: [...currentMessages, ...nextMessages],
+        };
+      });
       setQuery("");
 
       const nextHref =
@@ -1788,7 +1797,7 @@ export function FinanceAiQueryClient({
               ))
             ) : (
               <div className="rounded-md border border-dashed border-border bg-card px-4 py-10 text-center text-sm text-muted-foreground">
-                Ask a question to start. The assistant reads your documents, parties, balances, and sync status — it can't change records or post to your accounting system.
+                Ask a question to start. The assistant reads your documents, parties, balances, and sync status — it cannot change records or post to your accounting system.
               </div>
             )}
           </div>
@@ -2011,13 +2020,20 @@ export function FinanceAiQueryClient({
                     returnLabel={returnLabel}
                     contactOptions={contactOptions}
                     onCitationUpdate={(patch) =>
-                      setCitationOverrides((current) => ({
-                        ...current,
-                        [citationKey(citation)]: mergeCitationOverride(
-                          current[citationKey(citation)],
-                          patch,
-                        ),
-                      }))
+                      setCitationOverrideState((current) => {
+                        const currentOverrides =
+                          current.key === sessionKey ? current.overrides : {};
+                        return {
+                          key: sessionKey,
+                          overrides: {
+                            ...currentOverrides,
+                            [citationKey(citation)]: mergeCitationOverride(
+                              currentOverrides[citationKey(citation)],
+                              patch,
+                            ),
+                          },
+                        };
+                      })
                     }
                   />
                 </div>

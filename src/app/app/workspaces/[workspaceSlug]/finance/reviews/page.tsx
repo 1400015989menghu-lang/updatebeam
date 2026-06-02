@@ -47,6 +47,17 @@ const tabs = [
   },
 ] as const;
 
+const salesDocumentTypes = [
+  "SALES_RECEIVABLE",
+  "SALES_RECEIPT",
+  "SALES_ADJUSTMENT",
+] as const;
+
+const purchaseDocumentTypes = [
+  "PURCHASE_INVOICE",
+  "PURCHASE_PAYMENT",
+] as const;
+
 type BadgeTone = "soft" | "info" | "warn" | "ok" | "danger" | "accent";
 
 const BADGE_TONE_CLASS: Record<BadgeTone, string> = {
@@ -164,6 +175,8 @@ function formatDate(value: Date) {
 function buildReviewsHref(input: {
   workspaceSlug: string;
   tab: string;
+  q?: string;
+  documentType?: string;
   risk?: string;
   amount?: string;
   delivery?: string;
@@ -172,6 +185,14 @@ function buildReviewsHref(input: {
 }) {
   const params = new URLSearchParams();
   params.set("tab", input.tab);
+
+  if (input.q) {
+    params.set("q", input.q);
+  }
+
+  if (input.documentType && input.documentType !== "all") {
+    params.set("documentType", input.documentType);
+  }
 
   if (input.risk && input.risk !== "all") {
     params.set("risk", input.risk);
@@ -203,6 +224,8 @@ export default async function FinanceReviewsPage({
   params: Promise<{ workspaceSlug: string }>;
   searchParams?: Promise<{
     tab?: string;
+    q?: string;
+    documentType?: string;
     risk?: string;
     amount?: string;
     delivery?: string;
@@ -221,6 +244,12 @@ export default async function FinanceReviewsPage({
       "PENDING_CUSTOMER_CONFIRMATION",
       "APPROVED",
     ];
+  const q = (resolvedSearchParams.q || "").trim();
+  const activeDocumentTypeFilter =
+    resolvedSearchParams.documentType === "sales" ||
+    resolvedSearchParams.documentType === "purchase"
+      ? resolvedSearchParams.documentType
+      : "all";
   const activeRiskFilter = resolvedSearchParams.risk === "high" ? "high" : "all";
   const activeAmountFilter =
     resolvedSearchParams.amount === "high" ? "high" : "all";
@@ -252,7 +281,14 @@ export default async function FinanceReviewsPage({
       in: [...activeStatuses],
     },
   };
+  const andFilters: Prisma.FinanceDocumentWhereInput[] = [];
   const headerWhere: Prisma.FinanceDocumentHeaderWhereInput = {};
+
+  if (activeDocumentTypeFilter === "sales") {
+    where.documentType = { in: [...salesDocumentTypes] };
+  } else if (activeDocumentTypeFilter === "purchase") {
+    where.documentType = { in: [...purchaseDocumentTypes] };
+  }
 
   if (activeRiskFilter === "high") {
     headerWhere.riskLevel = "HIGH_RISK";
@@ -265,9 +301,31 @@ export default async function FinanceReviewsPage({
   }
 
   if (Object.keys(headerWhere).length > 0) {
-    where.header = {
-      is: headerWhere,
-    };
+    andFilters.push({ header: { is: headerWhere } });
+  }
+
+  if (q) {
+    andFilters.push({
+      OR: [
+        { sourceFileName: { contains: q } },
+        {
+          header: {
+            is: {
+              OR: [
+                { docNo: { contains: q } },
+                { description: { contains: q } },
+                { partyContact: { is: { code: { contains: q } } } },
+                { partyContact: { is: { name: { contains: q } } } },
+              ],
+            },
+          },
+        },
+      ],
+    });
+  }
+
+  if (andFilters.length) {
+    where.AND = andFilters;
   }
 
   if (activeDeliveryFilter === "failed") {
@@ -376,6 +434,8 @@ export default async function FinanceReviewsPage({
       href: buildReviewsHref({
         workspaceSlug,
         tab: activeTab,
+        q,
+        documentType: activeDocumentTypeFilter,
         risk: "all",
         amount: activeAmountFilter,
         delivery: activeDeliveryFilter,
@@ -390,6 +450,8 @@ export default async function FinanceReviewsPage({
       href: buildReviewsHref({
         workspaceSlug,
         tab: activeTab,
+        q,
+        documentType: activeDocumentTypeFilter,
         risk: "high",
         amount: activeAmountFilter,
         delivery: activeDeliveryFilter,
@@ -404,6 +466,8 @@ export default async function FinanceReviewsPage({
       href: buildReviewsHref({
         workspaceSlug,
         tab: activeTab,
+        q,
+        documentType: activeDocumentTypeFilter,
         risk: activeRiskFilter,
         amount: "all",
         delivery: activeDeliveryFilter,
@@ -421,6 +485,8 @@ export default async function FinanceReviewsPage({
       href: buildReviewsHref({
         workspaceSlug,
         tab: activeTab,
+        q,
+        documentType: activeDocumentTypeFilter,
         risk: activeRiskFilter,
         amount: "high",
         delivery: activeDeliveryFilter,
@@ -438,6 +504,8 @@ export default async function FinanceReviewsPage({
       href: buildReviewsHref({
         workspaceSlug,
         tab: activeTab,
+        q,
+        documentType: activeDocumentTypeFilter,
         risk: activeRiskFilter,
         amount: activeAmountFilter,
         delivery: "all",
@@ -452,6 +520,8 @@ export default async function FinanceReviewsPage({
       href: buildReviewsHref({
         workspaceSlug,
         tab: activeTab,
+        q,
+        documentType: activeDocumentTypeFilter,
         risk: activeRiskFilter,
         amount: activeAmountFilter,
         delivery: "failed",
@@ -466,6 +536,8 @@ export default async function FinanceReviewsPage({
       href: buildReviewsHref({
         workspaceSlug,
         tab: activeTab,
+        q,
+        documentType: activeDocumentTypeFilter,
         risk: activeRiskFilter,
         amount: activeAmountFilter,
         delivery: "not_sent",
@@ -503,6 +575,8 @@ export default async function FinanceReviewsPage({
             href={buildReviewsHref({
               workspaceSlug,
               tab: tab.key,
+              q,
+              documentType: activeDocumentTypeFilter,
               risk: activeRiskFilter,
               amount: activeAmountFilter,
               delivery: activeDeliveryFilter,
@@ -531,10 +605,64 @@ export default async function FinanceReviewsPage({
 
       {/* Filter bar */}
       <section className="rounded-lg border border-border bg-card p-4 shadow-sm">
+        <form className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_180px_auto]">
+          <input type="hidden" name="tab" value={activeTab} />
+          <input type="hidden" name="risk" value={activeRiskFilter} />
+          <input type="hidden" name="amount" value={activeAmountFilter} />
+          <input type="hidden" name="delivery" value={activeDeliveryFilter} />
+          {returnTo ? <input type="hidden" name="returnTo" value={returnTo} /> : null}
+          {returnLabel ? (
+            <input type="hidden" name="returnLabel" value={returnLabel} />
+          ) : null}
+          <label className="space-y-1.5">
+            <span className="block text-[12px] font-semibold uppercase tracking-[0.03em] text-muted-foreground">
+              Search
+            </span>
+            <input
+              name="q"
+              defaultValue={q}
+              placeholder="Search doc no, file name, or party"
+              className="h-10 w-full rounded-md border border-input bg-card px-3 text-sm text-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/20"
+            />
+          </label>
+          <label className="space-y-1.5">
+            <span className="block text-[12px] font-semibold uppercase tracking-[0.03em] text-muted-foreground">
+              Document type
+            </span>
+            <select
+              name="documentType"
+              defaultValue={activeDocumentTypeFilter}
+              className="h-10 w-full rounded-md border border-input bg-card px-3 text-sm text-foreground focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/20"
+            >
+              <option value="all">All types</option>
+              <option value="sales">Sales</option>
+              <option value="purchase">Purchase</option>
+            </select>
+          </label>
+          <div className="flex items-end gap-2">
+            <button
+              type="submit"
+              className="inline-flex h-10 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition hover:bg-primary/90"
+            >
+              Apply filters
+            </button>
+            <Link
+              href={buildReviewsHref({
+                workspaceSlug,
+                tab: activeTab,
+                returnTo,
+                returnLabel,
+              })}
+              className="inline-flex h-10 items-center rounded-md border border-input bg-card px-4 text-sm font-medium text-foreground transition hover:bg-muted"
+            >
+              Reset
+            </Link>
+          </div>
+        </form>
         <div className="text-[12px] font-semibold uppercase tracking-[0.04em] text-muted-foreground">
           Filters
         </div>
-        <div className="mt-3 flex flex-wrap gap-2">
+        <div className="mt-3 flex flex-wrap gap-2 border-t border-border pt-3">
           {riskFilters.map((filter) => (
             <Link
               key={filter.key}

@@ -8,7 +8,7 @@ import {
 } from "@/lib/finance/document-workflow";
 import { extractFinancePdfWithJmrai } from "@/lib/finance/jmrai";
 import { syncDocumentToPurchaseInvoice } from "@/lib/finance/purchaseinvoice";
-import { financeAbsoluteUploadPath } from "@/lib/finance/storage";
+import { readFinanceUploadBytes } from "@/lib/finance/storage";
 import { prisma } from "@/lib/prisma";
 import { getWorkspaceAccessContext } from "@/lib/workspaces";
 
@@ -53,8 +53,9 @@ export async function POST(
     });
 
   try {
+    const fileBytes = await readFinanceUploadBytes(document.sourceFileUrl);
     const extraction = await extractFinancePdfWithJmrai({
-      absoluteFilePath: financeAbsoluteUploadPath(document.sourceFileUrl),
+      fileBytes,
       filename: document.sourceFileName,
       workspaceCompanyName: profile?.companyName || null,
       workspaceCompanyTaxNo: profile?.taxNo || null,

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 const DEFAULT_PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
 
@@ -122,11 +122,9 @@ function usePagination(total: number, initialPageSize: number) {
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   const current = Math.min(page, pageCount);
 
-  useEffect(() => {
-    if (page > pageCount) {
-      setPage(pageCount);
-    }
-  }, [page, pageCount]);
+  function changePage(nextPage: number) {
+    setPage(Math.min(Math.max(1, nextPage), pageCount));
+  }
 
   function changePageSize(size: number) {
     setPageSize(size);
@@ -137,7 +135,7 @@ function usePagination(total: number, initialPageSize: number) {
     page: current,
     pageSize,
     pageCount,
-    setPage,
+    setPage: changePage,
     changePageSize,
     start: (current - 1) * pageSize,
   };
