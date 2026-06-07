@@ -39,6 +39,9 @@ export default async function ManagePage({
               sourceTier: source.sourceTier,
               trustLabel: source.trustLabel,
               readinessLabel: source.readinessLabel,
+              acceptanceTier: source.acceptanceTier,
+              acceptanceLabel: source.acceptanceLabel,
+              acceptanceDescription: source.acceptanceDescription,
               isLive: source.isLive,
               isSubscribable: source.isSubscribable,
             }))}

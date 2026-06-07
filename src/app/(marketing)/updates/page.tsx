@@ -14,6 +14,8 @@ export const metadata = buildMetadata({
   keywords: updatesIndexKeywords,
 });
 
+export const dynamic = "force-dynamic";
+
 export default async function UpdatesIndexPage() {
   const updates = await listRecentPublicUpdates(48);
   const structuredData = buildUpdatesIndexStructuredData(updates);
@@ -35,7 +37,7 @@ export default async function UpdatesIndexPage() {
               A curated archive of verified public changes, not a mirror of every email we send.
             </h1>
             <p className="max-w-3xl text-lg leading-8 text-slate-600">
-              UpdateBeam only publishes selected updates that have enough reporting value to stand on their own. Empty digests and routine daily messages stay private.
+              UpdateBeam only publishes selected updates that have enough reporting value to stand on their own. For local acceptance, this archive is limited to sources currently classified as stable.
             </p>
           </div>
 
@@ -44,7 +46,7 @@ export default async function UpdatesIndexPage() {
               Why this archive exists
             </p>
             <p className="mt-3 text-sm leading-7 text-slate-200">
-              Search engines and teams get a clean reference page for high-value changes, while subscribers still receive one private daily digest at their chosen local time.
+              Search engines and teams get a clean reference page for high-value changes, while subscribers still receive one private daily digest at their chosen local time. Sources still under observation stay out of this archive until they become stable.
             </p>
             <div className="mt-5 flex flex-wrap gap-3">
               <Link

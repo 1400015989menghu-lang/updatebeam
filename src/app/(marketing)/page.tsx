@@ -19,6 +19,8 @@ export const metadata = buildMetadata({
   keywords: seoKeywordClusters,
 });
 
+export const dynamic = "force-dynamic";
+
 export default async function LandingPage() {
   const sources = (await listPublicTrackedSources()).map((source) => ({
     ...source,
@@ -148,19 +150,22 @@ export default async function LandingPage() {
                   title="The subscription form could not finish rendering."
                   description="The rest of the page is still available. Reload once or open the source catalog if you need to continue."
                 >
-                  <SubscribeForm
-                    sources={sources.map((source) => ({
-                      id: source.id,
-                      slug: source.slug,
-                      name: source.name,
+                    <SubscribeForm
+                      sources={sources.map((source) => ({
+                        id: source.id,
+                        slug: source.slug,
+                        name: source.name,
                       description: source.description,
                       category: source.category,
-                      sourceTier: source.sourceTier,
-                      trustLabel: source.trustLabel,
-                      readinessLabel: source.readinessLabel,
-                      isLive: source.isLive,
-                      isSubscribable: source.isSubscribable,
-                    }))}
+                        sourceTier: source.sourceTier,
+                        trustLabel: source.trustLabel,
+                        readinessLabel: source.readinessLabel,
+                        acceptanceTier: source.acceptanceTier,
+                        acceptanceLabel: source.acceptanceLabel,
+                        acceptanceDescription: source.acceptanceDescription,
+                        isLive: source.isLive,
+                        isSubscribable: source.isSubscribable,
+                      }))}
                   />
                 </MarketingErrorBoundary>
               </div>
@@ -306,6 +311,15 @@ export default async function LandingPage() {
                     </span>
                     <span className={`rounded-full px-3 py-1 text-xs font-medium ${source.isLive ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>
                       {source.readinessLabel}
+                    </span>
+                    <span className={`rounded-full px-3 py-1 text-xs font-medium ${
+                      source.acceptanceTier === "stable"
+                        ? "bg-sky-50 text-sky-700"
+                        : source.acceptanceTier === "observe"
+                          ? "bg-amber-50 text-amber-700"
+                          : "bg-rose-50 text-rose-700"
+                    }`}>
+                      {source.acceptanceLabel}
                     </span>
                   </div>
                 </div>

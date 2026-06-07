@@ -18,6 +18,8 @@ export const metadata = buildMetadata({
   keywords: sourcePageKeywords,
 });
 
+export const dynamic = "force-dynamic";
+
 export default async function SourcesPage() {
   const sources = (await listPublicTrackedSources()).map((source) => ({
     ...source,
@@ -62,7 +64,7 @@ export default async function SourcesPage() {
                 Choose the public sources worth turning into a repeatable daily briefing
               </h1>
               <p className="max-w-2xl text-lg leading-8 text-slate-600">
-                Review the public source profiles available today, then subscribe only to the sources that are already live and producing digest-ready updates.
+                Review the public source profiles available today, then subscribe only to the sources that are already live and producing digest-ready updates. Local acceptance labels below separate stable sources from the ones still being observed.
               </p>
               <div className="flex flex-wrap gap-3 text-sm text-slate-600">
                 <span className="rounded-full bg-white px-4 py-2 shadow-sm shadow-slate-200/40">Searchable source catalog</span>

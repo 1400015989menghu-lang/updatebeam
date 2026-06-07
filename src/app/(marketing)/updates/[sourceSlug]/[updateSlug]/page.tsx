@@ -6,6 +6,8 @@ import { getPublicUpdatePageData } from "@/lib/monitoring-service";
 import { buildUpdateStructuredData, updatePageKeywords } from "@/lib/public-site";
 import { buildMetadata } from "@/lib/seo";
 
+export const dynamic = "force-dynamic";
+
 export async function generateMetadata({
   params,
 }: {

@@ -37,6 +37,12 @@ Copy `.env.example` to `.env` and fill in the values you want to use locally:
 DATABASE_URL=file:/Users/yourname/.updatebeam/dev.db
 NEXT_PUBLIC_APP_URL=http://localhost:3000
 APP_URL=http://localhost:3000
+NEXTAUTH_SECRET=replace-with-a-random-32-byte-secret
+AUTH_INTERNAL_REVIEW_EMAILS=operator@example.com
+AUTH_INTERNAL_REVIEW_PASSWORD=replace-with-an-internal-password
+JMRAI_API_KEY=sk_xxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+JMRAI_BASE_URL=https://jmrai.net
+JMRAI_MODEL=gpt-5.5
 RESEND_API_KEY=re_xxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 MAIL_FROM=briefing@updates.updatebeam.com
 MAIL_FROM_NAME=UpdateBeam
@@ -51,6 +57,10 @@ Notes:
 - `DATABASE_URL` should point at `~/.updatebeam/dev.db` for both the web app and the local scheduler.
 - `NEXT_PUBLIC_APP_URL` is used to build confirmation, management, and unsubscribe links.
 - `APP_URL` can be set alongside `NEXT_PUBLIC_APP_URL` for server-side URL generation in production.
+- `NEXTAUTH_SECRET` (or `AUTH_SECRET`) should be a stable random secret for NextAuth session signing.
+- finance PDF extraction uses jmrai's OpenAI-compatible Responses API via `JMRAI_BASE_URL` and `JMRAI_API_KEY`.
+- `JMRAI_MODEL` is the default extraction model for the finance document intake flow.
+- `AUTH_INTERNAL_REVIEW_EMAILS` and `AUTH_INTERNAL_REVIEW_PASSWORD` enable internal operator sign-in for `/internal/review-queue`.
 - `MAIL_FROM` must use a verified Resend sender/domain.
 - subscriber delivery time is captured during signup and stored in the database.
 
@@ -66,10 +76,11 @@ Run Prisma migration and seed:
 
 ```bash
 mkdir -p "$HOME/.updatebeam"
-rm -f "$HOME/.updatebeam/dev.db"
-DATABASE_URL="file:${HOME}/.updatebeam/dev.db" npx prisma migrate deploy
+./scripts/apply_sqlite_migrations.sh "$HOME/.updatebeam/dev.db"
 DATABASE_URL="file:${HOME}/.updatebeam/dev.db" node prisma/seed.mjs
 ```
+
+On this Mac, Prisma's schema engine is currently failing for `migrate deploy` / `db push` with a blank `Schema engine error`, so the local SOP uses the committed `prisma/migrations/*/migration.sql` files through `sqlite3` instead.
 
 Install the formal local runtime and reload `launchd`:
 
@@ -93,6 +104,8 @@ npm run dev
 Open:
 
 - Public site: [http://localhost:3000](http://localhost:3000)
+- Internal login: [http://localhost:3000/login](http://localhost:3000/login)
+- Internal review queue: [http://localhost:3000/internal/review-queue](http://localhost:3000/internal/review-queue)
 
 ## Build Validation
 
@@ -199,6 +212,8 @@ If you need to understand why a source is locked in the UI:
 - automatic sources can become live and subscribable after public updates are captured
 - `review-only` sources stay visible in the catalog, but they currently require manual review and do not enter the automatic digest
 - review queue evidence lives in `~/.updatebeam/dev.db` under `SourceReviewItem`
+- internal operators can sign in at `/login` and work the queue at `/internal/review-queue`
+- approved manual-review updates are written into `SourceUpdate` as non-public records, so they stay out of public samples and subscriber digests by default
 
 If the Python Resend package is missing:
 

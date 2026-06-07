@@ -13,6 +13,9 @@ type PublicSourceDetailView = NonNullable<Awaited<ReturnType<typeof getPublicSou
   sourceTypeLabel?: string;
   readinessLabel?: string;
   readinessDescription?: string;
+  acceptanceTier?: string;
+  acceptanceLabel?: string;
+  acceptanceDescription?: string;
   isLive?: boolean;
   isSubscribable?: boolean;
   ctaMode?: string;
@@ -20,6 +23,8 @@ type PublicSourceDetailView = NonNullable<Awaited<ReturnType<typeof getPublicSou
   reviewMode?: string;
   reviewModeLabel?: string;
 };
+
+export const dynamic = "force-dynamic";
 
 function startCase(value: string) {
   return value
@@ -80,6 +85,12 @@ export default async function SourceDetailPage({
   const canSubscribe = Boolean(sourcePage.isSubscribable ?? isLive);
   const reviewMode = sourcePage.reviewMode ?? "automatic";
   const isReviewOnly = reviewMode === "review-only";
+  const acceptanceTier = sourcePage.acceptanceTier ?? (isReviewOnly ? "unstable" : "observe");
+  const acceptanceLabel = sourcePage.acceptanceLabel ?? (isReviewOnly ? "Manual review only" : "Observed, verify closely");
+  const acceptanceDescription = sourcePage.acceptanceDescription
+    ?? (isReviewOnly
+      ? "This source is intentionally excluded from local acceptance because delivery still depends on manual review."
+      : "This source still needs more local validation before it should be treated as stable.");
   const readinessLabel = sourcePage.readinessLabel ?? (isLive ? "Live now" : "Coming soon");
   const trustLabel = sourcePage.trustLabel ?? sourcePage.trustTier;
   const sourceTypeLabel = sourcePage.sourceTypeLabel ?? (sourcePage.sourceType ? startCase(sourcePage.sourceType) : startCase(sourcePage.adapterType));
@@ -157,6 +168,15 @@ export default async function SourceDetailPage({
               </span>
               <span className={`rounded-full px-4 py-2 shadow-sm shadow-slate-200/40 ${isLive ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"}`}>
                 {readinessLabel}
+              </span>
+              <span className={`rounded-full px-4 py-2 shadow-sm shadow-slate-200/40 ${
+                acceptanceTier === "stable"
+                  ? "bg-sky-50 text-sky-700"
+                  : acceptanceTier === "observe"
+                    ? "bg-amber-50 text-amber-700"
+                    : "bg-rose-50 text-rose-700"
+              }`}>
+                {acceptanceLabel}
               </span>
               <span className="rounded-full bg-white px-4 py-2 shadow-sm shadow-slate-200/40">
                 {activeSubscriberCount} active subscribers
@@ -306,6 +326,14 @@ export default async function SourceDetailPage({
                         : "Public updates are not yet available for subscriber preview."}
                   </dd>
                 </div>
+                <div className="rounded-2xl bg-slate-50 p-4">
+                  <dt className="text-xs font-semibold uppercase tracking-[0.18em] text-slate-500">
+                    Local acceptance
+                  </dt>
+                  <dd className="mt-2 text-slate-700">
+                    <span className="font-medium text-slate-950">{acceptanceLabel}.</span> {acceptanceDescription}
+                  </dd>
+                </div>
               </dl>
 
               {includeKeywords.length ? (
@@ -335,7 +363,9 @@ export default async function SourceDetailPage({
                     ? "Subscribe to this source if your team wants prior-day keyword-matched updates in one daily digest at a local time of your choice."
                     : isReviewOnly
                       ? "This source remains visible for planning, trust review, and official-link lookup, but it is not part of the automatic digest yet."
-                      : "This source is not live yet, so the best next step is to request coverage or browse the live sources that already deliver updates."}
+                      : acceptanceTier === "stable"
+                        ? "This source looks stable locally, but it still needs its first publishable public update before it can join the live subscription flow."
+                        : "This source is not yet part of the stable local acceptance scope, so the best next step is to validate the source profile and browse the live sources that already deliver updates."}
                 </p>
                 <Link
                   href={canSubscribe ? "/sources#subscribe-panel" : isReviewOnly ? "/sources" : "/request-a-source"}
@@ -402,10 +432,14 @@ export default async function SourceDetailPage({
             ) : (
               <div className="rounded-[1.75rem] border border-dashed border-slate-300 bg-white p-8 text-sm leading-7 text-slate-600 shadow-lg shadow-slate-200/20">
                 {isLive
-                  ? "No public selected updates have been published for this source yet. The source is still available to subscribers and can start publishing here once keyword-matched prior-day updates are captured."
+                  ? acceptanceTier === "stable"
+                    ? "No public selected updates have been published for this source yet. The source is still available to subscribers and can start publishing here once keyword-matched prior-day updates are captured."
+                    : "This source may be live in the product, but selected public update pages stay out of the local acceptance archive until the source reaches the stable acceptance bucket."
                   : isReviewOnly
                     ? "This source is currently review-only, so public sample updates are intentionally hidden until the source can support stable automated delivery."
-                    : "This source has not gone live yet, so there are no public selected updates to preview. Once updates start flowing, the sample cards will appear here."}
+                    : acceptanceTier === "stable"
+                      ? "This source has not gone live yet, so there are no public selected updates to preview. Once updates start flowing, the sample cards will appear here."
+                      : "This source is still in observation during local acceptance, so public sample updates stay hidden until the automation becomes stable enough for the archive."}
               </div>
             )}
           </div>

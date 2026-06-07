@@ -7,6 +7,305 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum UserRole {
+  MEMBER
+  ADMIN
+}
+
+enum WorkspaceType {
+  PERSONAL
+  TEAM
+}
+
+enum MembershipRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum WorkspaceInviteStatus {
+  PENDING
+  ACCEPTED
+  REVOKED
+  EXPIRED
+}
+
+enum FinanceContactType {
+  CUSTOMER
+  SUPPLIER
+  BOTH
+}
+
+enum FinanceSyncStatus {
+  DRAFT
+  PENDING
+  SYNCED
+  FAILED
+}
+
+enum FinanceDocumentType {
+  SALES_RECEIVABLE
+  SALES_RECEIPT
+  SALES_ADJUSTMENT
+  PURCHASE_INVOICE
+  PURCHASE_PAYMENT
+  GENERAL_JOURNAL
+  UNKNOWN
+}
+
+enum FinanceReviewMode {
+  INTERNAL
+  CUSTOMER
+}
+
+enum FinanceDocumentStatus {
+  UPLOADED
+  EXTRACTING
+  DRAFT
+  PENDING_INTERNAL_REVIEW
+  PENDING_CUSTOMER_CONFIRMATION
+  REQUIRES_BUSINESS_CONFIRMATION
+  APPROVED
+  SYNCING
+  SYNCED
+  SYNC_FAILED
+  REJECTED
+}
+
+enum FinanceApprovalType {
+  INTERNAL
+  CUSTOMER
+}
+
+enum FinanceApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum FinanceSqlEntityType {
+  CUSTOMERINVOICE
+  CUSTOMERPAYMENT
+  CUSTOMERCREDITNOTE
+  CUSTOMERDEBITNOTE
+  RECEIPTVOUCHER
+  PURCHASEINVOICE
+  SUPPLIERINVOICE
+  SUPPLIERPAYMENT
+  PAYMENTVOUCHER
+  JOURNALENTRY
+}
+
+enum FinanceMasterDataSourceType {
+  COMPANY_PROFILE
+  CUSTOMER
+  SUPPLIER
+  STOCKITEM
+  TAX
+  TERMS
+}
+
+enum FinanceMasterSyncTriggerType {
+  MANUAL
+  SCHEDULED
+  VERIFY_CONNECTION
+}
+
+enum FinanceMasterSyncRunStatus {
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+enum FinanceBusinessDirection {
+  SALES_RECEIVABLE
+  PURCHASE_PAYABLE
+  CASH_RECEIPT
+  CASH_PAYMENT
+  ADJUSTMENT
+  UNKNOWN
+}
+
+enum FinanceCounterpartyRole {
+  CUSTOMER
+  SUPPLIER
+  BOTH
+  UNKNOWN
+}
+
+enum FinanceBusinessConfirmationStatus {
+  PENDING
+  CONFIRMED
+  NOT_REQUIRED
+}
+
+enum FinanceRiskLevel {
+  NORMAL
+  HIGH_RISK
+}
+
+enum FinanceHighRiskConfirmationMode {
+  ACCOUNTANT_ONLY
+  ACCOUNTANT_OR_CUSTOMER
+}
+
+enum FinanceSyncDecision {
+  AUTO_SYNC
+  REQUIRES_ACCOUNTANT_CONFIRMATION
+  REQUIRES_ACCOUNTANT_OR_CUSTOMER_CONFIRMATION
+}
+
+enum FinanceFinalConfirmationMode {
+  AUTO
+  ACCOUNTANT
+  CUSTOMER
+}
+
+enum FinanceSqlJobStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELED
+}
+
+enum FinanceAiMessageRole {
+  USER
+  ASSISTANT
+  TOOL
+  SYSTEM
+}
+
+model User {
+  id                   String    @id @default(cuid())
+  name                 String?
+  email                String?   @unique
+  emailVerified        DateTime?
+  image                String?
+  role                 UserRole  @default(MEMBER)
+  internalReviewAccess Boolean   @default(false)
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  accounts          Account[]
+  sessions          Session[]
+  memberships       Membership[]
+  createdWorkspaces Workspace[]  @relation("WorkspaceCreator")
+  sentWorkspaceInvites     WorkspaceInvite[] @relation("WorkspaceInviteCreator")
+  acceptedWorkspaceInvites WorkspaceInvite[] @relation("WorkspaceInviteAcceptor")
+
+  @@map("AuthUser")
+}
+
+model Account {
+  id                 String  @id @default(cuid())
+  userId             String
+  type               String
+  provider           String
+  providerAccountId  String
+  refresh_token      String?
+  access_token       String?
+  expires_at         Int?
+  token_type         String?
+  scope              String?
+  id_token           String?
+  session_state      String?
+  oauth_token_secret String?
+  oauth_token        String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+model Workspace {
+  id              String        @id @default(cuid())
+  slug            String        @unique
+  name            String
+  type            WorkspaceType @default(PERSONAL)
+  createdByUserId String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  createdByUser User?        @relation("WorkspaceCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
+  memberships   Membership[]
+  invites       WorkspaceInvite[]
+  financeSqlConnection    FinanceSqlConnection?
+  financeAutomationPolicy FinanceAutomationPolicy?
+  financeCompanyProfile   FinanceCompanyProfile?
+  financeMasterSyncRuns   FinanceMasterSyncRun[]
+  financeContacts       FinanceContact[]
+  financeContactSyncLogs FinanceContactSyncLog[]
+  financeStockItems      FinanceStockItem[]
+  financeTaxCodes        FinanceTaxCode[]
+  financeTerms           FinanceTerm[]
+  financeDocuments      FinanceDocument[]
+  financeSqlSyncJobs    FinanceSqlSyncJob[]
+  financeAiChatSessions FinanceAiChatSession[]
+
+  @@index([createdByUserId])
+}
+
+model Membership {
+  id          String         @id @default(cuid())
+  userId      String
+  workspaceId String
+  role        MembershipRole @default(MEMBER)
+  isDefault   Boolean        @default(false)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, workspaceId])
+  @@index([userId, isDefault])
+  @@index([workspaceId, role])
+}
+
+model WorkspaceInvite {
+  id               String                @id @default(cuid())
+  token            String                @unique
+  email            String
+  workspaceId      String
+  role             MembershipRole        @default(MEMBER)
+  status           WorkspaceInviteStatus @default(PENDING)
+  invitedByUserId  String
+  acceptedByUserId String?
+  expiresAt        DateTime
+  acceptedAt       DateTime?
+  revokedAt        DateTime?
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
+
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  invitedByUser   User      @relation("WorkspaceInviteCreator", fields: [invitedByUserId], references: [id], onDelete: Cascade)
+  acceptedByUser  User?     @relation("WorkspaceInviteAcceptor", fields: [acceptedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, status, expiresAt])
+  @@index([email, status, expiresAt])
+}
+
 model EmailSubscriber {
   id                  String    @id @default(cuid())
   email               String    @unique
@@ -95,18 +394,18 @@ model SourceRun {
 }
 
 model SourceReviewItem {
-  id         String   @id @default(cuid())
-  sourceId   String
-  targetDate DateTime
-  dedupeKey  String   @unique
+  id          String    @id @default(cuid())
+  sourceId    String
+  targetDate  DateTime
+  dedupeKey   String    @unique
   queueReason String
-  priority   String
-  summary    String
-  seedUrl    String?
+  priority    String
+  summary     String
+  seedUrl     String?
   detailsJson String?
-  status     String   @default("open")
-  createdAt  DateTime @default(now())
-  resolvedAt DateTime?
+  status      String    @default("open")
+  createdAt   DateTime  @default(now())
+  resolvedAt  DateTime?
 
   source TrackedSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
 
@@ -115,22 +414,22 @@ model SourceReviewItem {
 }
 
 model SourceUpdate {
-  id                 String   @id @default(cuid())
-  sourceId           String
-  slug               String
-  title              String
-  sourceUrl          String
-  sourceUrlHash      String
-  targetDate         DateTime
-  publishedDate      DateTime?
-  updatedDate        DateTime?
-  summary            String?
-  bodyText           String?
-  label              String    @default("Other")
+  id                  String    @id @default(cuid())
+  sourceId            String
+  slug                String
+  title               String
+  sourceUrl           String
+  sourceUrlHash       String
+  targetDate          DateTime
+  publishedDate       DateTime?
+  updatedDate         DateTime?
+  summary             String?
+  bodyText            String?
+  label               String    @default("Other")
   matchedKeywordsJson String?
-  isPublic           Boolean   @default(true)
-  createdAt          DateTime  @default(now())
-  updatedAt          DateTime  @updatedAt
+  isPublic            Boolean   @default(true)
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
 
   source TrackedSource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
 
@@ -274,4 +573,412 @@ model FeedbackSubmission {
 
   @@index([status, createdAt])
   @@index([type, createdAt])
+}
+
+model FinanceSqlConnection {
+  id                    String   @id @default(cuid())
+  workspaceId           String   @unique
+  accessKeyCiphertext   String
+  secretKeyCiphertext   String
+  syncEnabled           Boolean  @default(true)
+  syncIntervalMinutes   Int      @default(60)
+  lastVerifiedAt        DateTime?
+  lastVerifiedStatus    String?
+  lastVerificationError String?
+  lastSyncStartedAt     DateTime?
+  lastSyncFinishedAt    DateTime?
+  lastSyncStatus        String?
+  lastSyncError         String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
+
+model FinanceCompanyProfile {
+  id                String   @id @default(cuid())
+  workspaceId       String   @unique
+  companyName       String?
+  registrationNo    String?
+  taxNo             String?
+  email             String?
+  phone             String?
+  addressLine1      String?
+  addressLine2      String?
+  postcode          String?
+  city              String?
+  state             String?
+  country           String?
+  sourceUpdatedAt   DateTime?
+  rawPayload        String?
+  lastSyncedAt      DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
+
+model FinanceAutomationPolicy {
+  id                                      String                            @id @default(cuid())
+  workspaceId                             String                            @unique
+  normalRequiresAccountantConfirmation    Boolean                           @default(false)
+  highRiskRequiresConfirmation            Boolean                           @default(true)
+  highRiskConfirmationMode                FinanceHighRiskConfirmationMode   @default(ACCOUNTANT_OR_CUSTOMER)
+  highAmountThreshold                     Decimal                           @default(5000)
+  lowConfidenceThreshold                  Float                             @default(0.75)
+  duplicateCheckEnabled                   Boolean                           @default(true)
+  missingMappingBlocksAutoSync            Boolean                           @default(true)
+  createdAt                               DateTime                          @default(now())
+  updatedAt                               DateTime                          @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
+
+model FinanceMasterSyncRun {
+  id                    String                    @id @default(cuid())
+  workspaceId           String
+  triggerType           FinanceMasterSyncTriggerType
+  status                FinanceMasterSyncRunStatus @default(RUNNING)
+  requestedByUserId     String?
+  startedAt             DateTime                  @default(now())
+  finishedAt            DateTime?
+  errorMessage          String?
+  companyProfileCount   Int                       @default(0)
+  customerCount         Int                       @default(0)
+  supplierCount         Int                       @default(0)
+  stockItemCount        Int                       @default(0)
+  taxCount              Int                       @default(0)
+  termsCount            Int                       @default(0)
+  deactivatedCount      Int                       @default(0)
+  rawSummaryJson        String?
+  createdAt             DateTime                  @default(now())
+  updatedAt             DateTime                  @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, createdAt])
+  @@index([workspaceId, status, startedAt])
+}
+
+model FinanceContact {
+  id              String             @id @default(cuid())
+  workspaceId     String
+  contactType     FinanceContactType
+  code            String
+  name            String
+  phone           String?
+  email           String?
+  taxNo           String?
+  paymentTermCode String?
+  currencyCode    String?
+  addressLine1    String?
+  addressLine2    String?
+  postcode        String?
+  city            String?
+  state           String?
+  country         String?
+  remark          String?
+  syncStatus      FinanceSyncStatus  @default(DRAFT)
+  sourceType      FinanceMasterDataSourceType @default(CUSTOMER)
+  sqlObjectType   String?
+  sqlCode         String?
+  normalizedName  String?
+  roleGroupKey    String?
+  rawPayload      String?
+  active          Boolean            @default(true)
+  sourceUpdatedAt DateTime?
+  lastSyncedAt    DateTime?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  workspace       Workspace                @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  syncLogs        FinanceContactSyncLog[]
+  documentHeaders FinanceDocumentHeader[]  @relation("FinanceHeaderContact")
+
+  @@unique([workspaceId, contactType, code])
+  @@index([workspaceId, syncStatus])
+  @@index([workspaceId, name])
+  @@index([workspaceId, roleGroupKey])
+}
+
+model FinanceContactSyncLog {
+  id              String            @id @default(cuid())
+  workspaceId     String
+  contactId       String
+  action          String
+  status          FinanceSyncStatus
+  requestPayload  String?
+  responsePayload String?
+  errorMessage    String?
+  createdAt       DateTime          @default(now())
+
+  workspace Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  contact   FinanceContact @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, createdAt])
+  @@index([contactId, createdAt])
+}
+
+model FinanceDocument {
+  id               String                @id @default(cuid())
+  workspaceId      String
+  documentType     FinanceDocumentType
+  sourceFileName   String
+  sourceFileUrl    String
+  mimeType         String
+  uploadedByUserId String?
+  status           FinanceDocumentStatus @default(UPLOADED)
+  reviewMode       FinanceReviewMode     @default(INTERNAL)
+  currentStep      String?
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
+
+  workspace   Workspace                  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  extractions FinanceDocumentExtraction[]
+  header      FinanceDocumentHeader?
+  lineItems   FinanceDocumentLineItem[]
+  approvals   FinanceApprovalTask[]
+
+  @@index([workspaceId, status, createdAt])
+  @@index([workspaceId, documentType, createdAt])
+}
+
+model FinanceDocumentExtraction {
+  id                String          @id @default(cuid())
+  documentId        String
+  ocrText           String?
+  structuredJson    String?
+  confidenceScore   Float?
+  riskFlagsJson     String?
+  modelName         String?
+  extractionVersion String?
+  createdAt         DateTime        @default(now())
+
+  document FinanceDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([documentId, createdAt])
+}
+
+model FinanceDocumentHeader {
+  id                         String                            @id @default(cuid())
+  documentId                 String                            @unique
+  partyContactId             String?
+  docNo                      String?
+  docDate                    DateTime?
+  postDate                   DateTime?
+  taxDate                    DateTime?
+  currencyCode               String?
+  description                String?
+  paymentTermCode            String?
+  taxCode                    String?
+  subtotalAmount             Decimal?
+  taxAmount                  Decimal?
+  totalAmount                Decimal?
+  resolvedSqlObjectType      FinanceSqlEntityType?
+  businessDirection          FinanceBusinessDirection          @default(UNKNOWN)
+  counterpartyRole           FinanceCounterpartyRole          @default(UNKNOWN)
+  businessConfirmationStatus FinanceBusinessConfirmationStatus @default(PENDING)
+  businessConfirmedByUserId  String?
+  businessConfirmedAt        DateTime?
+  riskLevel                  FinanceRiskLevel                 @default(NORMAL)
+  riskReasonsJson            String?
+  syncDecision               FinanceSyncDecision              @default(REQUIRES_ACCOUNTANT_CONFIRMATION)
+  syncDecisionPolicySnapshotJson String?
+  accountantConfirmedByUserId String?
+  accountantConfirmedAt      DateTime?
+  customerConfirmedByUserId  String?
+  customerConfirmedAt        DateTime?
+  finalConfirmationMode      FinanceFinalConfirmationMode?
+  confirmedByUserId          String?
+  confirmedAt                DateTime?
+  createdAt                  DateTime                          @default(now())
+  updatedAt                  DateTime                          @updatedAt
+
+  document     FinanceDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  partyContact FinanceContact? @relation("FinanceHeaderContact", fields: [partyContactId], references: [id], onDelete: SetNull)
+
+  @@index([partyContactId])
+  @@index([docNo])
+}
+
+model FinanceDocumentLineItem {
+  id           String   @id @default(cuid())
+  documentId   String
+  seq          Int
+  itemCode     String?
+  description  String?
+  qty          Decimal?
+  uom          String?
+  unitPrice    Decimal?
+  discountText String?
+  taxCode      String?
+  taxRateText  String?
+  taxInclusive Boolean  @default(false)
+  amount       Decimal?
+  accountCode  String?
+  rawJson      String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  document FinanceDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([documentId, seq])
+}
+
+model FinanceApprovalTask {
+  id               String                @id @default(cuid())
+  documentId       String
+  approvalType     FinanceApprovalType
+  status           FinanceApprovalStatus @default(PENDING)
+  assignedToUserId String?
+  customerEmail    String?
+  customerToken    String?               @unique
+  sentCount        Int                   @default(0)
+  lastSentAt       DateTime?
+  lastDeliveryProvider String?
+  lastDeliveryMessageId String?
+  lastDeliveryStatus String?
+  lastDeliveryEventType String?
+  lastDeliveryEventAt DateTime?
+  lastDeliveryError String?
+  decision         String?
+  comment          String?
+  decidedAt        DateTime?
+  createdAt        DateTime              @default(now())
+  updatedAt        DateTime              @updatedAt
+
+  document FinanceDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([documentId, status, createdAt])
+  @@index([customerToken])
+  @@index([lastDeliveryProvider, lastDeliveryMessageId])
+}
+
+model FinanceSqlSyncJob {
+  id               String             @id @default(cuid())
+  workspaceId      String
+  entityType       FinanceSqlEntityType
+  entityId         String
+  sqlObjectType    String
+  status           FinanceSqlJobStatus @default(QUEUED)
+  attemptCount     Int                @default(0)
+  nextRetryAt      DateTime?
+  lastErrorMessage String?
+  createdAt        DateTime           @default(now())
+  finishedAt       DateTime?
+  updatedAt        DateTime           @updatedAt
+
+  workspace Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  logs      FinanceSqlSyncLog[]
+
+  @@index([workspaceId, status, createdAt])
+  @@index([entityType, entityId])
+}
+
+model FinanceStockItem {
+  id              String                    @id @default(cuid())
+  workspaceId     String
+  sourceType      FinanceMasterDataSourceType @default(STOCKITEM)
+  docKey          String?
+  code            String
+  description     String?
+  uom             String?
+  taxCode         String?
+  salesAccount    String?
+  purchaseAccount String?
+  normalizedName  String?
+  rawPayload      String?
+  active          Boolean                   @default(true)
+  sourceUpdatedAt DateTime?
+  lastSyncedAt    DateTime?
+  createdAt       DateTime                  @default(now())
+  updatedAt       DateTime                  @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, code])
+  @@index([workspaceId, active])
+  @@index([workspaceId, normalizedName])
+}
+
+model FinanceTaxCode {
+  id              String                    @id @default(cuid())
+  workspaceId     String
+  sourceType      FinanceMasterDataSourceType @default(TAX)
+  autoKey         String?
+  code            String
+  description     String?
+  rateText        String?
+  rawPayload      String?
+  active          Boolean                   @default(true)
+  sourceUpdatedAt DateTime?
+  lastSyncedAt    DateTime?
+  createdAt       DateTime                  @default(now())
+  updatedAt       DateTime                  @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, code])
+  @@index([workspaceId, active])
+}
+
+model FinanceTerm {
+  id              String                    @id @default(cuid())
+  workspaceId     String
+  sourceType      FinanceMasterDataSourceType @default(TERMS)
+  code            String
+  description     String?
+  rawPayload      String?
+  active          Boolean                   @default(true)
+  sourceUpdatedAt DateTime?
+  lastSyncedAt    DateTime?
+  createdAt       DateTime                  @default(now())
+  updatedAt       DateTime                  @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, code])
+  @@index([workspaceId, active])
+}
+
+model FinanceSqlSyncLog {
+  id              String             @id @default(cuid())
+  jobId           String
+  requestPayload  String?
+  responsePayload String?
+  httpStatus      Int?
+  resultStatus    FinanceSqlJobStatus
+  errorCategory   String?
+  createdAt       DateTime           @default(now())
+
+  job FinanceSqlSyncJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([jobId, createdAt])
+}
+
+model FinanceAiChatSession {
+  id              String   @id @default(cuid())
+  workspaceId     String
+  createdByUserId String?
+  title           String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  workspace Workspace              @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  messages  FinanceAiChatMessage[]
+
+  @@index([workspaceId, createdAt])
+}
+
+model FinanceAiChatMessage {
+  id           String              @id @default(cuid())
+  sessionId    String
+  role         FinanceAiMessageRole
+  content      String
+  citationsJson String?
+  createdAt    DateTime            @default(now())
+
+  session FinanceAiChatSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, createdAt])
 }
